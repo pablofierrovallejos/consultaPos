@@ -69,6 +69,7 @@ pipeline {
       steps {
         script {
           def r = sh(returnStatus: true, script: '''
+            set +x
             out=$(docker manifest inspect "$IMAGE:$TAG" 2>&1) && exit 0
             echo "$out" | grep -qiE 'no such manifest|not found|manifest unknown' && exit 10
             echo "$out" >&2; exit 20
