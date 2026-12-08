@@ -34,7 +34,8 @@ pipeline {
           env.GIT_COMMIT_FULL = sh(script: 'git rev-parse HEAD', returnStdout: true).trim()
           env.VERSION = readJSON(file: "${APP_DIR}/package.json").version
           env.TAG = "v${env.VERSION}"
-          env.LOCAL_IMAGE = "${env.IMAGE}:ci-${env.GIT_SHA}"
+          // Única por rama y build: dos ramas en el mismo commit no deben pisarse la imagen local
+          env.LOCAL_IMAGE = "${env.IMAGE}:ci-${env.BRANCH_NAME.replaceAll('[^A-Za-z0-9_.-]', '-')}-${env.BUILD_NUMBER}"
           // ¿Cambió el front desde el último build exitoso? (sin contar documentación)
           def prev = scmVars.GIT_PREVIOUS_SUCCESSFUL_COMMIT
           def sinCambios = prev && sh(returnStatus: true, script: """
