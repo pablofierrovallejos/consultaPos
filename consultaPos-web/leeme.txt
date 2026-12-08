@@ -26,8 +26,15 @@
 # 1. Subir versión (minor = nuevo despliegue, patch = corrección pequeña)
 npm version minor --no-git-tag-version
 
-# 2. Commit y llevar a main (merge o push). Jenkins hace el resto, incluido el tag git v<versión>.
-#    Si la versión ya existe en Docker Hub, main NO despliega: hay que subir la versión.
+#    (solo modifica package.json y package-lock.json: falta el commit)
+
+# 2. Commit de AMBOS archivos junto con el cambio, push y llevar a main (merge o PR):
+git add package.json package-lock.json
+git commit -m "release $(node -p "require('./package.json').version")"
+git push
+#    Jenkins hace el resto, incluido el tag git v<versión>.
+#    Si la versión de package.json que llega a main ya existe en Docker Hub, main NO despliega
+#    ("ya está publicada ... con otro código"): falta subir la versión o falta su commit.
 
 # ---------- DESPLIEGUE O ROLLBACK MANUAL EN 192.168.2.93 ----------
 # El front corre con docker compose en /opt/apps/servicio-ng-front-vtas (ya no con docker run).
