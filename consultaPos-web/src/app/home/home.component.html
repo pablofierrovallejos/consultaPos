@@ -1,482 +1,454 @@
-<head>
-  <link rel="stylesheet" href="home.component.css">
-</head>
-
-<!-- Formulario de Login -->
-<div *ngIf="!isAuthenticated" class="login-container">
+<!-- ================= LOGIN ================= -->
+<div *ngIf="!isAuthenticated" class="login-page">
   <div class="login-card">
-    <div class="login-header">
+    <aside class="login-brand">
+      <div class="brand-mark"><mat-icon>storefront</mat-icon></div>
       <h1>ConsultaPos</h1>
-      <h2>Sistema de Gestión</h2>
-    </div>
+      <p>Sistema de gestión de ventas</p>
+      <ul class="brand-points">
+        <li><mat-icon>insights</mat-icon> Estadísticas de ventas en tiempo real</li>
+        <li><mat-icon>receipt_long</mat-icon> Emisión y consulta de boletas</li>
+        <li><mat-icon>bolt</mat-icon> Energía, gastos y conciliación</li>
+      </ul>
+    </aside>
 
     <form (ngSubmit)="login()" class="login-form">
-      <div class="form-group">
-        <label for="username">Usuario:</label>
-        <input
-          type="text"
-          id="username"
-          [(ngModel)]="username"
-          name="username"
-          required
-          class="form-control"
-          placeholder="Ingrese su usuario">
-      </div>
+      <h2>Iniciar sesión</h2>
+      <p class="muted">Ingrese sus credenciales para continuar</p>
 
-      <div class="form-group">
-        <label for="password">Contraseña:</label>
-        <input
-          type="password"
-          id="password"
-          [(ngModel)]="password"
-          name="password"
-          required
-          class="form-control"
-          placeholder="Ingrese su contraseña">
-      </div>
+      <label class="field">
+        <span>Usuario</span>
+        <div class="input-icon">
+          <mat-icon>person</mat-icon>
+          <input type="text" [(ngModel)]="username" name="username" required autocomplete="username"
+                 placeholder="Ingrese su usuario" autofocus>
+        </div>
+      </label>
 
-      <div *ngIf="loginError" class="error-message">
-        {{ loginError }}
-      </div>
+      <label class="field">
+        <span>Contraseña</span>
+        <div class="input-icon">
+          <mat-icon>lock</mat-icon>
+          <input [type]="mostrarPassword ? 'text' : 'password'" [(ngModel)]="password" name="password" required
+                 autocomplete="current-password" placeholder="Ingrese su contraseña">
+          <button type="button" class="icon-btn ghost" (click)="mostrarPassword = !mostrarPassword"
+                  [attr.aria-label]="mostrarPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'">
+            <mat-icon>{{ mostrarPassword ? 'visibility_off' : 'visibility' }}</mat-icon>
+          </button>
+        </div>
+      </label>
 
-      <button type="submit" class="login-btn">Iniciar Sesión</button>
+      <div *ngIf="loginError" class="alert alert-error"><mat-icon>error_outline</mat-icon>{{ loginError }}</div>
+
+      <button type="submit" class="btn btn-primary btn-block">
+        Ingresar <mat-icon>arrow_forward</mat-icon>
+      </button>
+
+      <p class="login-version">v{{ appVersion.version }}</p>
     </form>
-
-    <div class="login-footer">
-      <p>v2.1.0</p>
-    </div>
   </div>
 </div>
 
-<!-- Modal de Edición de Venta -->
-<div *ngIf="showEditModal" class="modal-overlay" (click)="cerrarModalEdicion()">
-  <div class="modal-dialog-edit" (click)="$event.stopPropagation()">
-    <div class="modal-header-edit">
-      <h2 class="modal-title-edit">✏️ Editar Venta</h2>
-      <button class="modal-close-btn" (click)="cerrarModalEdicion()">✕</button>
-    </div>
-    <div class="modal-body-edit">
-      <div class="form-grid">
-        <div class="form-field">
-          <label class="form-label">ID Venta</label>
-          <input type="text" class="form-input" [value]="ventaEditando?.idventa" disabled>
-        </div>
-        
-        <div class="form-field">
-          <label class="form-label">Fecha Venta</label>
-          <input type="datetime-local" class="form-input" [(ngModel)]="ventaEditando.fechaventa">
-        </div>
-        
-        <div class="form-field">
-          <label class="form-label">Total Artículos</label>
-          <input type="number" class="form-input" [(ngModel)]="ventaEditando.totalarticulos" min="1">
-        </div>
-        
-        <div class="form-field">
-          <label class="form-label">Subtotal</label>
-          <input type="number" class="form-input" [(ngModel)]="ventaEditando.subtotalventa" readonly>
-        </div>
-        
-        <div class="form-field">
-          <label class="form-label">IVA</label>
-          <input type="number" class="form-input" [(ngModel)]="ventaEditando.iva" readonly>
-        </div>
-        
-        <div class="form-field">
-          <label class="form-label">Total Importe</label>
-          <input type="number" class="form-input" [(ngModel)]="ventaEditando.totalimporte" (input)="recalcularMontosDesdeTotal()" min="1">
-        </div>
-        
-        <div class="form-field">
-          <label class="form-label">Tipo Pago</label>
-          <select class="form-input" [(ngModel)]="ventaEditando.tipopago">
-            <option value="EFECTIVO">EFECTIVO</option>
-            <option value="TARJETA">TARJETA</option>
-            <option value="TRANSFERENCIA">TRANSFERENCIA</option>
-          </select>
-        </div>
-        
-        <div class="form-field">
-          <label class="form-label">Estado Transbank</label>
-          <input type="text" class="form-input" [(ngModel)]="ventaEditando.estadotransbank">
-        </div>
-      </div>
-      
-      <div class="modal-warning" *ngIf="ventaEditando?.boletaEmitida || ventaEditando?.trazastattransbk === 'EMITIDO'">
-        ⚠️ Esta venta ya tiene una boleta emitida. Los cambios pueden afectar la conciliación.
-      </div>
-    </div>
-    
-    <div class="modal-footer-edit">
-      <button class="modal-btn modal-btn-cancel" (click)="cerrarModalEdicion()">
-        <span>Cancelar</span>
-      </button>
-      <button class="modal-btn modal-btn-save" (click)="guardarCambios()" [disabled]="guardando">
-        <span *ngIf="!guardando">💾 Guardar</span>
-        <span *ngIf="guardando">Guardando...</span>
-      </button>
-    </div>
-  </div>
-</div>
+<!-- ================= PANEL (autenticado) ================= -->
+<div *ngIf="isAuthenticated" class="shell">
 
-<!-- Contenido principal (cuando está autenticado) -->
-<div *ngIf="isAuthenticated">
-
-<mat-toolbar color="primary">
-      <span>Bienvenido | </span>
-      <button  (click)="iraproductos()"> Productos </button>   |
-      <button  (click)="iraventas()"> Ventas </button> |
-      <button  (click)="iraenergia()"> Energía</button>  |
-      <!-- <button  (click)="iraclientes()"> Clientes</button>  | -->
-      <button  (click)="iragastos()"> Gastos</button> |
-      <button  (click)="iraconciliacion()"> Conciliación</button> |
-      <button  (click)="logout()" class="logout-btn"> Cerrar Sesión</button> &nbsp;&nbsp;&nbsp; v2.1.0
-</mat-toolbar>
-
-<!-- Dashboard Container -->
-<div class="dashboard-container">
-
-  <!-- CARD 1: Ventas Diarias Montos Totales -->
-  <div class="dashboard-card">
-    <div class="card-header">
-      <h2 class="card-title">📊 Ventas diarias Montos Totales {{nombreMesActual}}</h2>
-      <div class="card-actions">
-        <button class="btn-nav" (click)="mesAnterior()">← Mes Anterior</button>
-        <button class="btn-nav" (click)="mesSiguiente()">Mes Siguiente →</button>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark sm"><mat-icon>storefront</mat-icon></div>
+      <div>
+        <strong>ConsultaPos</strong>
+        <small>Panel de ventas</small>
       </div>
     </div>
-    
-    <!-- Totales del mes -->
-    <div class="totales-mes-container">
-      <div class="total-mes-item">
-        <span class="total-mes-label">Total Efectivo:</span>
-        <span class="total-mes-valor efectivo">${{formatearMonto(totalEfectivoMes)}}</span>
-      </div>
-      <div class="total-mes-item">
-        <span class="total-mes-label">Total Tarjeta:</span>
-        <span class="total-mes-valor tarjeta">${{formatearMonto(totalTarjetaMes)}}</span>
-      </div>
-      <div class="total-mes-item total-general">
-        <span class="total-mes-label">TOTAL:</span>
-        <span class="total-mes-valor total">${{formatearMonto(totalVentasMes)}}</span>
-      </div>
-    </div>
-    
-    <div class="card-body">
-      <div class="chart-container">
-        <ngx-charts-bar-vertical
-          [view]="view"
-          [scheme]="colorSchemeBar"
-          [results]="dataestadistica"
-          [gradient]="gradient"
-          [xAxis]="showXAxis"
-          [yAxis]="showYAxis"
-          [legend]="showLegend"
-          [showXAxisLabel]="showXAxisLabel"
-          [showYAxisLabel]="showYAxisLabel"
-          [xAxisLabel]="xAxisLabel"
-          [yAxisLabel]="yAxisLabel"
-          [showDataLabel]="showDataLabel"
-          (select)="onSelect($event)">
-        </ngx-charts-bar-vertical>
-      </div>
-    </div>
-  </div>
 
-  <!-- CARD 2: Detalle de Ventas -->
-  <div class="dashboard-card">
-    <div class="card-header">
-      <h2 class="card-title">📋 Detalle de Ventas {{nombreMesActual}} {{ChangedFormat2}}</h2>
-      <div class="card-actions">
-        <button class="btn-nav" (click)="diaAnterior()">← Día Anterior</button>
-        <input type="date" (change)="SendDataonChange($event)" [(ngModel)]="changed" class="date-input" />
-        <button class="btn-nav" (click)="diaSiguiente()">Día Siguiente →</button>
-      </div>
+    <nav class="nav">
+      <button class="nav-link active"><mat-icon>dashboard</mat-icon><span>Inicio</span></button>
+      <button class="nav-link" (click)="iraproductos()"><mat-icon>inventory_2</mat-icon><span>Productos</span></button>
+      <button class="nav-link" (click)="iraventas()"><mat-icon>point_of_sale</mat-icon><span>Ventas</span></button>
+      <button class="nav-link" (click)="iraenergia()"><mat-icon>bolt</mat-icon><span>Energía</span></button>
+      <!-- <button class="nav-link" (click)="iraclientes()"><mat-icon>group</mat-icon><span>Clientes</span></button> -->
+      <button class="nav-link" (click)="iragastos()"><mat-icon>account_balance_wallet</mat-icon><span>Gastos</span></button>
+      <button class="nav-link" (click)="iraconciliacion()"><mat-icon>fact_check</mat-icon><span>Conciliación</span></button>
+    </nav>
+
+    <div class="topbar-right">
+      <span class="chip chip-sound" *ngIf="showAudioHint" title="Haga clic en cualquier parte para activar el sonido de las notificaciones">
+        <mat-icon>volume_off</mat-icon><span>Clic para activar sonido</span>
+      </span>
+      <span class="live" [class.on]="wsConectado"
+            [title]="wsConectado ? 'Notificaciones de ventas conectadas' : 'Sin conexión de notificaciones (reintentando)'">
+        <i></i>{{ wsConectado ? 'En vivo' : 'Sin conexión' }}
+      </span>
+      <button class="icon-btn" (click)="refrescar()" title="Actualizar datos"><mat-icon>refresh</mat-icon></button>
+      <button class="icon-btn danger" (click)="logout()" title="Cerrar sesión"><mat-icon>logout</mat-icon></button>
     </div>
-    <div class="card-body">
-      <div class="table-responsive">
-        <table class="styled-table" id="excel-table">
-          <thead class="table-dark">
+  </header>
+
+  <main class="content">
+
+    <!-- Encabezado y selector de mes -->
+    <section class="page-head">
+      <div>
+        <h1>Resumen de ventas</h1>
+        <p class="muted">
+          {{ nombreMesActual }} {{ anioActual }}
+          <span *ngIf="ultimaActualizacion"> · Actualizado {{ ultimaActualizacion | date:'HH:mm:ss' }}</span>
+        </p>
+      </div>
+      <div class="period">
+        <button class="icon-btn" (click)="mesAnterior()" title="Mes anterior"><mat-icon>chevron_left</mat-icon></button>
+        <span class="period-label"><mat-icon>calendar_month</mat-icon>{{ nombreMesActual }} {{ anioActual }}</span>
+        <button class="icon-btn" (click)="mesSiguiente()" title="Mes siguiente"><mat-icon>chevron_right</mat-icon></button>
+        <button class="btn btn-soft" (click)="irHoy()"><mat-icon>today</mat-icon>Hoy</button>
+      </div>
+    </section>
+
+    <!-- KPIs del mes -->
+    <section class="kpis">
+      <article class="kpi kpi-main">
+        <div class="kpi-icon"><mat-icon>payments</mat-icon></div>
+        <span class="kpi-label">Total del mes</span>
+        <strong class="kpi-value">${{ formatearMonto(totalVentasMes) }}</strong>
+        <span class="kpi-sub">{{ diasConVentas }} días con ventas</span>
+      </article>
+      <article class="kpi">
+        <div class="kpi-icon green"><mat-icon>savings</mat-icon></div>
+        <span class="kpi-label">Efectivo</span>
+        <strong class="kpi-value">${{ formatearMonto(totalEfectivoMes) }}</strong>
+        <div class="bar"><i class="green" [style.width.%]="porcentaje(totalEfectivoMes, totalPagosMes)"></i></div>
+        <span class="kpi-sub">{{ porcentaje(totalEfectivoMes, totalPagosMes) }}% de los pagos</span>
+      </article>
+      <article class="kpi">
+        <div class="kpi-icon blue"><mat-icon>credit_card</mat-icon></div>
+        <span class="kpi-label">Tarjeta</span>
+        <strong class="kpi-value">${{ formatearMonto(totalTarjetaMes) }}</strong>
+        <div class="bar"><i class="blue" [style.width.%]="porcentaje(totalTarjetaMes, totalPagosMes)"></i></div>
+        <span class="kpi-sub">{{ porcentaje(totalTarjetaMes, totalPagosMes) }}% de los pagos</span>
+      </article>
+      <article class="kpi">
+        <div class="kpi-icon amber"><mat-icon>trending_up</mat-icon></div>
+        <span class="kpi-label">Promedio diario</span>
+        <strong class="kpi-value">${{ formatearMonto(promedioDiarioMes) }}</strong>
+        <span class="kpi-sub">Mejor día: {{ mejorDiaNombre }} · ${{ formatearMonto(mejorDiaValor) }}</span>
+      </article>
+    </section>
+
+    <!-- Gráficos en pestañas -->
+    <section class="panel">
+      <div class="panel-head">
+        <h2><mat-icon>insights</mat-icon>Análisis de {{ nombreMesActual }}</h2>
+        <div class="tabs" role="tablist">
+          <button *ngFor="let t of tabsGrafico" role="tab" class="tab" [class.active]="tabGrafico === t.id"
+                  [attr.aria-selected]="tabGrafico === t.id" (click)="tabGrafico = t.id">
+            <mat-icon>{{ t.icono }}</mat-icon><span>{{ t.texto }}</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="panel-body">
+        <div class="chart-box" *ngIf="tabGrafico === 'dia'">
+          <ngx-charts-bar-vertical *ngIf="dataestadistica.length; else sinDatos"
+            [view]="view" [scheme]="colorSchemeDia" [results]="dataestadistica" [gradient]="gradient"
+            [xAxis]="showXAxis" [yAxis]="showYAxis" [legend]="false"
+            [showXAxisLabel]="showXAxisLabel" [showYAxisLabel]="showYAxisLabel"
+            [xAxisLabel]="xAxisLabel" [yAxisLabel]="yAxisLabel" [showDataLabel]="showDataLabel"
+            [roundEdges]="true" [barPadding]="6"
+            [yAxisTickFormatting]="fmtEje" [dataLabelFormatting]="fmtMonto"
+            (select)="onSelect($event)">
+            <ng-template #tooltipTemplate let-model="model">
+              <span class="tooltip-label">{{ model.name }}</span>
+              <span class="tooltip-val">{{ fmtMonto(model.value) }}</span>
+            </ng-template>
+          </ngx-charts-bar-vertical>
+        </div>
+
+        <div class="chart-box" *ngIf="tabGrafico === 'productos'">
+          <ngx-charts-bar-vertical *ngIf="dataestadisticaVentasProd.length; else sinDatos"
+            [view]="view" [scheme]="colorSchemeBar" [results]="dataestadisticaVentasProd" [gradient]="gradient"
+            [xAxis]="showXAxis" [yAxis]="showYAxis" [legend]="showLegend"
+            [showXAxisLabel]="showXAxisLabel" [showYAxisLabel]="showYAxisLabel"
+            [xAxisLabel]="showXAxisLabelVMP" [yAxisLabel]="yAxisLabel" [showDataLabel]="showDataLabel"
+            [roundEdges]="true"
+            [yAxisTickFormatting]="fmtEje" [dataLabelFormatting]="fmtMonto"
+            (select)="onSelect($event)">
+            <ng-template #tooltipTemplate let-model="model">
+              <span class="tooltip-label">{{ model.name }}</span>
+              <span class="tooltip-val">{{ fmtMonto(model.value) }}</span>
+            </ng-template>
+          </ngx-charts-bar-vertical>
+        </div>
+
+        <!-- animations=false: con animación, ngx-charts ignora valueFormatting en la leyenda (muestra comas) -->
+        <div class="chart-box" *ngIf="tabGrafico === 'distribucion'">
+          <ngx-charts-advanced-pie-chart *ngIf="dataestadistica.length; else sinDatos"
+            [view]="viewPie" [scheme]="colorSchemeBar" [results]="dataestadistica" [gradient]="gradient"
+            [label]="label" [animations]="false"
+            [valueFormatting]="fmtMonto" [percentageFormatting]="fmtPorcentaje" [tooltipText]="fmtTooltipTorta"
+            (select)="onSelect($event)" (activate)="onActivate($event)" (deactivate)="onDeactivate($event)">
+          </ngx-charts-advanced-pie-chart>
+        </div>
+
+        <div *ngIf="tabGrafico === 'producto-dia'">
+          <div class="toolbar">
+            <label class="select-field">
+              <mat-icon>search</mat-icon>
+              <select id="listConcep" (change)="SendDataonChangeProd($event)" [(ngModel)]="productoSeleccionado">
+                <option value="">Seleccione un producto…</option>
+                <option value="{{item.nombreproducto}}" *ngFor="let item of dataProductos">{{item.nombreproducto}}</option>
+              </select>
+            </label>
+          </div>
+          <div class="chart-box" *ngIf="dataestadisticaVentasDiariaProd.length > 0">
+            <ngx-charts-bar-vertical
+              [view]="view" [scheme]="colorSchemeDia" [results]="dataestadisticaVentasDiariaProd" [gradient]="gradient"
+              [xAxis]="showXAxis" [yAxis]="showYAxis" [legend]="false"
+              [showXAxisLabel]="showXAxisLabel" [showYAxisLabel]="showYAxisLabel"
+              [xAxisLabel]="'Días del mes'" [yAxisLabel]="'Cantidad vendida'" [showDataLabel]="showDataLabel"
+              [roundEdges]="true" [barPadding]="6"
+              [yAxisTickFormatting]="fmtEje" [dataLabelFormatting]="fmtMonto"
+              (select)="onSelect($event)">
+              <ng-template #tooltipTemplate let-model="model">
+                <span class="tooltip-label">{{ model.name }}</span>
+                <span class="tooltip-val">{{ fmtMonto(model.value) }}</span>
+              </ng-template>
+            </ngx-charts-bar-vertical>
+          </div>
+          <div class="empty" *ngIf="dataestadisticaVentasDiariaProd.length === 0 && productoSeleccionado">
+            <mat-icon>inbox</mat-icon><p>No hay ventas de <b>{{ productoSeleccionado }}</b> en {{ nombreMesActual }}</p>
+          </div>
+          <div class="empty" *ngIf="!productoSeleccionado">
+            <mat-icon>touch_app</mat-icon><p>Seleccione un producto para ver sus ventas día a día</p>
+          </div>
+        </div>
+
+        <ng-template #sinDatos>
+          <div class="empty"><mat-icon>bar_chart</mat-icon><p>Sin datos para {{ nombreMesActual }} {{ anioActual }}</p></div>
+        </ng-template>
+      </div>
+    </section>
+
+    <!-- Ventas del día -->
+    <section class="panel">
+      <div class="panel-head">
+        <h2><mat-icon>receipt_long</mat-icon>Ventas del día {{ ChangedFormat2 }} de {{ nombreMesActual }}</h2>
+        <div class="period">
+          <button class="icon-btn" (click)="diaAnterior()" title="Día anterior"><mat-icon>chevron_left</mat-icon></button>
+          <input type="date" class="date-input" (change)="SendDataonChange($event)" [(ngModel)]="changed" aria-label="Fecha">
+          <button class="icon-btn" (click)="diaSiguiente()" title="Día siguiente"><mat-icon>chevron_right</mat-icon></button>
+        </div>
+      </div>
+
+      <!-- KPIs del día -->
+      <div class="day-stats">
+        <div class="stat"><span>Transacciones</span><strong>{{ cantidadVentasDia }}</strong></div>
+        <div class="stat"><span>Total del día</span><strong>${{ formatearMonto(totalMonto) }}</strong></div>
+        <div class="stat"><span>Efectivo</span><strong class="t-green">${{ formatearMonto(totalEfectivoDia) }}</strong></div>
+        <div class="stat"><span>Tarjeta</span><strong class="t-blue">${{ formatearMonto(totalTarjeta) }}</strong></div>
+        <div class="stat"><span>Ticket promedio</span><strong>${{ formatearMonto(ticketPromedioDia) }}</strong></div>
+        <button class="stat stat-btn" [class.active]="filtroBoleta === 'PENDIENTES'" (click)="setFiltroBoleta('PENDIENTES')"
+                title="Filtrar ventas con boleta pendiente">
+          <span>Boletas pendientes</span>
+          <strong [class.t-amber]="boletasPendientesDia > 0">{{ boletasPendientesDia }}</strong>
+        </button>
+      </div>
+
+      <!-- Barra de búsqueda y filtros -->
+      <div class="toolbar">
+        <label class="search">
+          <mat-icon>search</mat-icon>
+          <input type="search" placeholder="Buscar por ID, monto, folio, estado…"
+                 [ngModel]="busqueda" (ngModelChange)="busqueda = $event; aplicarFiltros()">
+        </label>
+        <div class="chips">
+          <button *ngFor="let p of filtrosPago" class="chip" [class.active]="filtroPago === p" (click)="setFiltroPago(p)">
+            {{ p === 'TODOS' ? 'Todos' : (p | titlecase) }} <b>{{ contarPago(p) }}</b>
+          </button>
+          <span class="sep"></span>
+          <button class="chip" [class.active]="filtroBoleta === 'EMITIDAS'" (click)="setFiltroBoleta('EMITIDAS')">
+            <mat-icon>verified</mat-icon>Emitidas
+          </button>
+          <button class="chip" [class.active]="filtroBoleta === 'PENDIENTES'" (click)="setFiltroBoleta('PENDIENTES')">
+            <mat-icon>pending</mat-icon>Pendientes
+          </button>
+          <button class="chip chip-clear" *ngIf="hayFiltrosActivos" (click)="limpiarFiltros()">
+            <mat-icon>filter_alt_off</mat-icon>Limpiar
+          </button>
+        </div>
+        <button class="btn btn-soft" (click)="exportexcel()" [disabled]="!ventasFiltradas.length" title="Exporta las filas visibles">
+          <mat-icon>download</mat-icon>Excel
+        </button>
+      </div>
+
+      <div class="table-wrap">
+        <table class="table" id="excel-table">
+          <thead>
             <tr>
               <th>#</th>
-              <th>Editar</th>
-              <th>Eliminar</th>
-              <th>idventa</th><th>fechaventa</th>
-              <th class="col-items">Items</th><th>Subtotal</th>
-              <th>iva</th><th>IMPORTE</th><th>tipopago</th>
-              <th>estadotransbank</th>
-              <th>BOLETA</th>
+              <th class="sortable" (click)="ordenarPor('idventa')">ID venta <mat-icon>{{ iconoOrden('idventa') }}</mat-icon></th>
+              <th class="sortable" (click)="ordenarPor('fechaventa')">Fecha <mat-icon>{{ iconoOrden('fechaventa') }}</mat-icon></th>
+              <th class="sortable num" (click)="ordenarPor('totalarticulos')">Items <mat-icon>{{ iconoOrden('totalarticulos') }}</mat-icon></th>
+              <th class="num">Subtotal</th>
+              <th class="num">IVA</th>
+              <th class="sortable num" (click)="ordenarPor('totalimporte')">Importe <mat-icon>{{ iconoOrden('totalimporte') }}</mat-icon></th>
+              <th class="sortable" (click)="ordenarPor('tipopago')">Pago <mat-icon>{{ iconoOrden('tipopago') }}</mat-icon></th>
+              <th>Transbank</th>
+              <th>Boleta</th>
+              <th class="center">Acciones</th>
             </tr>
           </thead>
           <tbody>
-            <tr *ngFor="let item of dataconsultaventas, index as id">
-              <td>{{ id+1 }}</td>
+            <tr *ngFor="let item of ventasFiltradas; index as id; trackBy: trackByVenta">
+              <td class="muted">{{ id + 1 }}</td>
+              <td class="mono">{{ item.idventa }}</td>
+              <td class="nowrap mono">{{ formatearFechaVenta(item.fechaventa) }}</td>
+              <td class="num">{{ item.totalarticulos }}</td>
+              <td class="num muted">${{ formatearMonto(item.subtotalventa) }}</td>
+              <td class="num muted">${{ formatearMonto(item.iva) }}</td>
+              <td class="num strong">${{ formatearMonto(item.totalimporte) }}</td>
+              <td><span class="badge pago" [ngClass]="clasePago(item.tipopago)">{{ item.tipopago }}</span></td>
+              <td class="muted small">{{ item.estadotransbank }}</td>
               <td>
-                <button 
-                  class="btn-editar" 
-                  (click)="abrirModalEdicion(item)"
-                  title="Editar venta">
-                  <span class="edit-icon">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
-                      <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
-                    </svg>
-                  </span>
-                </button>
-              </td>
-              <td>
-                <button 
-                  class="btn-eliminar" 
-                  [disabled]="item.eliminando"
-                  (click)="eliminarVenta(item, id)"
-                  title="Eliminar venta">
-                  <span *ngIf="!item.eliminando" class="trash-icon">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                      <polyline points="3 6 5 6 21 6"></polyline>
-                      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                      <line x1="10" y1="11" x2="10" y2="17"></line>
-                      <line x1="14" y1="11" x2="14" y2="17"></line>
-                    </svg>
-                  </span>
-                  <span *ngIf="item.eliminando" class="loading-icon">⏳</span>
-                </button>
-              </td>
-              <td>{{item.idventa}}</td>
-              <td>{{item.fechaventa}}</td>
-              <td class="col-items">{{item.totalarticulos}}</td>
-              <td>{{item.subtotalventa}}</td>
-              <td>{{item.iva}}</td>
-              <td>{{item.totalimporte}}</td>
-              <td>{{item.tipopago}}</td>
-              <td>{{item.estadotransbank}}</td>
-              <td>
-                <!-- Boleta ya emitida - mostrar botón para ver -->
-                <div *ngIf="item.trazastattransbk === 'EMITIDO' || item.boletaEmitida" class="boleta-emitida">
-                  <span *ngIf="item.numeroFolio" class="folio-info">Folio: {{item.numeroFolio}}</span>
-                  <button 
-                    class="btn-ver-boleta" 
-                    [disabled]="item.cargandoBoleta"
-                    (click)="verBoleta(item)">
-                    {{ item.cargandoBoleta ? 'Cargando...' : 'Ver Boleta' }}
+                <!-- Boleta ya emitida -->
+                <div *ngIf="esBoletaEmitida(item)" class="boleta">
+                  <span class="badge ok"><mat-icon>check_circle</mat-icon>Folio {{ item.numeroFolio || '—' }}</span>
+                  <button class="btn btn-xs btn-outline" [disabled]="item.cargandoBoleta" (click)="verBoleta(item)">
+                    <mat-icon>{{ item.cargandoBoleta ? 'hourglass_top' : 'visibility' }}</mat-icon>
+                    {{ item.cargandoBoleta ? 'Cargando…' : 'Ver' }}
                   </button>
                 </div>
-
-                <!-- Boleta sin emitir - mostrar botón para emitir -->
-                <div *ngIf="item.trazastattransbk !== 'EMITIDO' && !item.boletaEmitida" class="boleta-pendiente">
-                  <span class="badge-boleta badge-sin-emitir">Sin Emitir</span>
-                  <button 
-                    class="btn-emitir" 
-                    [disabled]="item.emitiendo"
-                    (click)="emitirBoleta(item, id)">
-                    <span *ngIf="!item.emitiendo">Emitir</span>
-                    <span *ngIf="item.emitiendo" class="emitiendo-texto">
-                      Emitiendo<span class="dots-animation">...</span>
-                      <span class="contador-emision">{{ item.contadorEmision }}s</span>
-                    </span>
+                <!-- Boleta sin emitir -->
+                <div *ngIf="!esBoletaEmitida(item)" class="boleta">
+                  <span class="badge warn">Sin emitir</span>
+                  <button class="btn btn-xs btn-primary" [disabled]="item.emitiendo" (click)="emitirBoleta(item, indiceOriginal(item))">
+                    <ng-container *ngIf="!item.emitiendo"><mat-icon>send</mat-icon>Emitir</ng-container>
+                    <ng-container *ngIf="item.emitiendo"><span class="spinner"></span>{{ item.contadorEmision }}s</ng-container>
                   </button>
                 </div>
+              </td>
+              <td class="center nowrap">
+                <button class="icon-btn sm" (click)="abrirModalEdicion(item)" title="Editar venta"><mat-icon>edit</mat-icon></button>
+                <button class="icon-btn sm danger" [disabled]="item.eliminando" (click)="eliminarVenta(item, indiceOriginal(item))" title="Eliminar venta">
+                  <mat-icon>{{ item.eliminando ? 'hourglass_top' : 'delete_outline' }}</mat-icon>
+                </button>
               </td>
             </tr>
           </tbody>
         </table>
-      </div>
 
-      <div class="totales-summary">
-        <div class="total-item">
-          <span class="total-label">Total Efectivo:</span>
-          <span class="total-value">${{formatearMonto(totalMonto-totalTarjeta)}}</span>
-        </div>
-        <div class="total-item">
-          <span class="total-label">Total Tarjeta:</span>
-          <span class="total-value">${{formatearMonto(totalTarjeta)}}</span>
-        </div>
-        <div class="total-item total-final">
-          <span class="total-label">TOTAL:</span>
-          <span class="total-value">${{formatearMonto(totalMonto)}}</span>
-        </div>
-        <div class="export-action">
-          <a style="cursor: pointer" (click)="exportexcel()" class="btn-export">
-            <mat-icon>cloud_download</mat-icon>
-            Exportar a Excel
-          </a>
+        <div class="empty" *ngIf="!ventasFiltradas.length">
+          <mat-icon>{{ hayFiltrosActivos ? 'filter_alt_off' : 'event_busy' }}</mat-icon>
+          <p *ngIf="!hayFiltrosActivos">No hay ventas registradas para este día</p>
+          <p *ngIf="hayFiltrosActivos">Ninguna venta coincide con los filtros.
+            <a (click)="limpiarFiltros()">Limpiar filtros</a></p>
         </div>
       </div>
+
+      <div class="table-foot">
+        <span class="muted">Mostrando {{ ventasFiltradas.length }} de {{ cantidadVentasDia }} ventas</span>
+        <div class="foot-totals">
+          <span>Efectivo <b class="t-green">${{ formatearMonto(totalMonto - totalTarjeta) }}</b></span>
+          <span>Tarjeta <b class="t-blue">${{ formatearMonto(totalTarjeta) }}</b></span>
+          <span class="grand">Total <b>${{ formatearMonto(totalMonto) }}</b></span>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Botón flotante para agregar venta -->
+  <button class="fab" (click)="iraventas()" title="Agregar venta manual">
+    <mat-icon>add_shopping_cart</mat-icon><span>Nueva venta</span>
+  </button>
+
+  <!-- Notificación de ventas (WebSocket) -->
+  <div class="notify" [class.show]="showNotification" *ngIf="notificationData">
+    <img src="assets/laica.png" alt="Laica">
+    <div class="notify-body">
+      <span class="notify-kicker"><mat-icon>notifications_active</mat-icon>Ventas {{ notificationData.hora }}</span>
+      <p><b>{{ notificationData.totalTransacciones }}</b> transacciones</p>
+      <p class="notify-amount">${{ formatearMonto(notificationData.montoTotal) }}</p>
     </div>
+    <button class="icon-btn ghost sm" (click)="showNotification = false; $event.stopPropagation()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
   </div>
 
-  <!-- CARD 3: Gráfico de Torta -->
-  <div class="dashboard-card">
-    <div class="card-header">
-      <h2 class="card-title">🥧 Distribución de Ventas {{nombreMesActual}}</h2>
+  <!-- Toasts -->
+  <div class="toasts">
+    <div class="toast" *ngFor="let toast of toasts" [ngClass]="'toast-' + toast.type" [@slideIn]>
+      <mat-icon>{{ toast.type === 'success' ? 'check_circle' : toast.type === 'error' ? 'error' : toast.type === 'warning' ? 'warning' : 'info' }}</mat-icon>
+      <div class="toast-text"><strong>{{ toast.title }}</strong><span>{{ toast.message }}</span></div>
+      <button class="icon-btn ghost sm" (click)="removeToast(toast)" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
     </div>
-    <div class="card-body">
-      <div class="chart-container-pie">
-        <ngx-charts-advanced-pie-chart
-          [view]="viewPie"
-          [results]="dataestadistica"
-          [gradient]="gradient"
-          [label]="label"
-          [animations]="animations"
-          (select)="onSelect($event)"
-          (activate)="onActivate($event)"
-          (deactivate)="onDeactivate($event)">
-        </ngx-charts-advanced-pie-chart>
-      </div>
-    </div>
-  </div>
-
-  <!-- CARD 4: Ventas Diarias por Producto -->
-  <div class="dashboard-card">
-    <div class="card-header">
-      <h2 class="card-title">📈 Ventas Diarias por Producto {{nombreMesActual}}</h2>
-    </div>
-    <div class="card-body">
-      <div class="selector-container">
-        <label for="listConcep">Seleccione producto para ver ventas día a día:</label>
-        <select id="listConcep" (change)="SendDataonChangeProd($event)" [(ngModel)]="productoSeleccionado" class="product-select">
-          <option value="">-- Seleccione un producto --</option>
-          <option value="{{item.nombreproducto}}" *ngFor="let item of dataProductos">{{item.nombreproducto}}</option>
-        </select>
-      </div>
-
-      <div class="chart-container" *ngIf="dataestadisticaVentasDiariaProd.length > 0">
-        <ngx-charts-bar-vertical
-          [view]="view"
-          [scheme]="colorSchemeBar"
-          [results]="dataestadisticaVentasDiariaProd"
-          [gradient]="gradient"
-          [xAxis]="showXAxis"
-          [yAxis]="showYAxis"
-          [legend]="showLegend"
-          [showXAxisLabel]="showXAxisLabel"
-          [showYAxisLabel]="showYAxisLabel"
-          [xAxisLabel]="'Días del mes'"
-          [yAxisLabel]="'Cantidad vendida'"
-          [showDataLabel]="showDataLabel"
-          (select)="onSelect($event)">
-        </ngx-charts-bar-vertical>
-      </div>
-
-      <div class="empty-state" *ngIf="dataestadisticaVentasDiariaProd.length === 0 && productoSeleccionado">
-        <p>📭 No hay datos de ventas para el producto seleccionado en este mes</p>
-      </div>
-      <div class="empty-state" *ngIf="!productoSeleccionado">
-        <p>👆 Seleccione un producto para ver las ventas diarias</p>
-      </div>
-    </div>
-  </div>
-
-  <!-- CARD 5: Ventas Mensuales por Producto -->
-  <div class="dashboard-card">
-    <div class="card-header">
-      <h2 class="card-title">🏆 Ventas Mensuales por Producto {{nombreMesActual}}</h2>
-    </div>
-    <div class="card-body">
-      <div class="chart-container">
-        <ngx-charts-bar-vertical
-          [view]="view"
-          [scheme]="colorSchemeBar"
-          [results]="dataestadisticaVentasProd"
-          [gradient]="gradient"
-          [xAxis]="showXAxis"
-          [yAxis]="showYAxis"
-          [legend]="showLegend"
-          [showXAxisLabel]="showXAxisLabel"
-          [showYAxisLabel]="showYAxisLabel"
-          [xAxisLabel]="showXAxisLabelVMP"
-          [yAxisLabel]="yAxisLabel"
-          [showDataLabel]="showDataLabel"
-          (select)="onSelect($event)">
-        </ngx-charts-bar-vertical>
-      </div>
-    </div>
-  </div>
-
-</div> <!-- Fin dashboard-container -->
-
-<!-- Botón flotante para agregar venta -->
-<button class="fab-button" (click)="iraventas()" title="Agregar Venta Manual">
-  <mat-icon>add_shopping_cart</mat-icon>
-  <span class="fab-text">Nueva Venta</span>
-</button>
-
-<!-- Notificación Flotante Animada -->
-<div class="notification-popup" [class.show]="showNotification" *ngIf="notificationData">
-  <div class="notification-content">
-    <div class="notification-icon">🔔</div>
-    <div class="notification-body">
-      <h3 class="notification-title">Ventas {{notificationData.hora}}</h3>
-      <p class="notification-text">
-        <strong>Total Transacciones:</strong> {{notificationData.totalTransacciones}}
-      </p>
-      <p class="notification-text">
-        <strong>Monto Total:</strong> {{formatearMonto(notificationData.montoTotal)}}
-      </p>
-    </div>
-    <div class="notification-image">
-      <img src="assets/laica.png" alt="Laica">
-    </div>
-    <button class="notification-close" (click)="showNotification = false; $event.stopPropagation()">✕</button>
   </div>
 </div>
 
-<!-- Modal de Confirmación -->
-<div class="modal-overlay" *ngIf="showConfirmModal" (click)="cancelarAccion()">
-  <div class="modal-dialog" (click)="$event.stopPropagation()">
-    <div class="modal-header">
-      <div class="modal-icon modal-warning">⚠️</div>
-      <h3 class="modal-title">Confirmar Eliminación</h3>
+<!-- ================= MODAL: EDITAR VENTA ================= -->
+<div *ngIf="showEditModal" class="overlay" (click)="cerrarModalEdicion()">
+  <div class="modal modal-lg" (click)="$event.stopPropagation()" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <div class="modal-icon blue"><mat-icon>edit</mat-icon></div>
+      <div>
+        <h3>Editar venta</h3>
+        <p class="muted">ID {{ ventaEditando?.idventa }}</p>
+      </div>
+      <button class="icon-btn ghost" (click)="cerrarModalEdicion()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
     </div>
     <div class="modal-body">
-      <p class="modal-text">¿Está seguro que desea eliminar esta venta?</p>
-      <div class="modal-details" *ngIf="confirmModalData">
-        <div class="detail-row">
-          <span class="detail-label">ID Venta:</span>
-          <span class="detail-value">#{{confirmModalData.idcorrelativo}}</span>
-        </div>
-        <div class="detail-row">
-          <span class="detail-label">Monto:</span>
-          <span class="detail-value">${{formatearMonto(confirmModalData.totalimporte)}}</span>
-        </div>
-        <div class="detail-row">
-          <span class="detail-label">Fecha:</span>
-          <span class="detail-value">{{confirmModalData.fechaventa}}</span>
-        </div>
+      <div class="form-grid">
+        <label class="field"><span>ID venta</span>
+          <input type="text" [value]="ventaEditando?.idventa" disabled></label>
+        <label class="field"><span>Fecha venta</span>
+          <input type="datetime-local" [(ngModel)]="ventaEditando.fechaventa"></label>
+        <label class="field"><span>Total artículos</span>
+          <input type="number" [(ngModel)]="ventaEditando.totalarticulos" min="1"></label>
+        <label class="field"><span>Tipo de pago</span>
+          <select [(ngModel)]="ventaEditando.tipopago">
+            <option value="EFECTIVO">EFECTIVO</option>
+            <option value="TARJETA">TARJETA</option>
+            <option value="TRANSFERENCIA">TRANSFERENCIA</option>
+          </select></label>
+        <label class="field field-strong"><span>Total importe</span>
+          <input type="number" [(ngModel)]="ventaEditando.totalimporte" (input)="recalcularMontosDesdeTotal()" min="1"></label>
+        <label class="field"><span>Subtotal <small>(calculado)</small></span>
+          <input type="number" [(ngModel)]="ventaEditando.subtotalventa" readonly></label>
+        <label class="field"><span>IVA <small>(calculado)</small></span>
+          <input type="number" [(ngModel)]="ventaEditando.iva" readonly></label>
+        <label class="field"><span>Estado Transbank</span>
+          <input type="text" [(ngModel)]="ventaEditando.estadotransbank"></label>
       </div>
-      <p class="modal-warning-text">Esta acción será registrada en auditoría.</p>
+      <div class="alert alert-warn" *ngIf="ventaEditando?.boletaEmitida || ventaEditando?.trazastattransbk === 'EMITIDO'">
+        <mat-icon>warning_amber</mat-icon>Esta venta ya tiene una boleta emitida. Los cambios pueden afectar la conciliación.
+      </div>
     </div>
-    <div class="modal-footer">
-      <button class="modal-btn modal-btn-cancel" (click)="cancelarAccion()">
-        <span>Cancelar</span>
-      </button>
-      <button class="modal-btn modal-btn-confirm" (click)="confirmarAccion()">
-        <span>Eliminar</span>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" (click)="cerrarModalEdicion()">Cancelar</button>
+      <button class="btn btn-primary" (click)="guardarCambios()" [disabled]="guardando">
+        <ng-container *ngIf="!guardando"><mat-icon>save</mat-icon>Guardar cambios</ng-container>
+        <ng-container *ngIf="guardando"><span class="spinner"></span>Guardando…</ng-container>
       </button>
     </div>
   </div>
 </div>
 
-<!-- Toast Notifications -->
-<div class="toast-container">
-  <div class="toast" 
-       *ngFor="let toast of toasts" 
-       [class.toast-success]="toast.type === 'success'"
-       [class.toast-error]="toast.type === 'error'"
-       [class.toast-info]="toast.type === 'info'"
-       [class.toast-warning]="toast.type === 'warning'"
-       [@slideIn]>
-    <div class="toast-icon">
-      <span *ngIf="toast.type === 'success'">✓</span>
-      <span *ngIf="toast.type === 'error'">✕</span>
-      <span *ngIf="toast.type === 'info'">ℹ</span>
-      <span *ngIf="toast.type === 'warning'">⚠</span>
+<!-- ================= MODAL: CONFIRMAR ELIMINACIÓN ================= -->
+<div class="overlay" *ngIf="showConfirmModal" (click)="cancelarAccion()">
+  <div class="modal" (click)="$event.stopPropagation()" role="alertdialog" aria-modal="true">
+    <div class="modal-head">
+      <div class="modal-icon red"><mat-icon>delete_forever</mat-icon></div>
+      <div>
+        <h3>Eliminar venta</h3>
+        <p class="muted">Esta acción será registrada en auditoría.</p>
+      </div>
     </div>
-    <div class="toast-content">
-      <div class="toast-title">{{toast.title}}</div>
-      <div class="toast-message">{{toast.message}}</div>
+    <div class="modal-body">
+      <dl class="details" *ngIf="confirmModalData">
+        <dt>ID venta</dt><dd>#{{ confirmModalData.idcorrelativo }}</dd>
+        <dt>Monto</dt><dd>${{ formatearMonto(confirmModalData.totalimporte) }}</dd>
+        <dt>Fecha</dt><dd>{{ formatearFechaVenta(confirmModalData.fechaventa) }}</dd>
+      </dl>
     </div>
-    <button class="toast-close" (click)="removeToast(toast)">✕</button>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" (click)="cancelarAccion()">Cancelar</button>
+      <button class="btn btn-danger" (click)="confirmarAccion()"><mat-icon>delete</mat-icon>Eliminar</button>
+    </div>
   </div>
 </div>
-
-</div> <!-- Cierre del div de contenido autenticado -->

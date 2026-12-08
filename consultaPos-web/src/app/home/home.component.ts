@@ -8,6 +8,11 @@ import * as XLSX from 'xlsx';
 import { Router } from '@angular/router';
 import { environment } from '../../environments/environment';
 import { trigger, transition, style, animate } from '@angular/animations';
+import { VERSION } from '../../environments/version';
+
+type FiltroPago = 'TODOS' | 'EFECTIVO' | 'TARJETA' | 'TRANSFERENCIA';
+type FiltroBoleta = 'TODAS' | 'EMITIDAS' | 'PENDIENTES';
+type TabGrafico = 'dia' | 'productos' | 'distribucion' | 'producto-dia';
 
 // Interfaz para Toast
 interface Toast {
@@ -34,6 +39,31 @@ interface Toast {
   ]
 })
 export class HomeComponent {
+
+  // Versión de la app (generada en cada build)
+  readonly appVersion = VERSION;
+
+  // Estado de la interfaz renovada
+  mostrarPassword = false;
+  wsConectado = false;
+  ultimaActualizacion: Date | null = null;
+  anioActual = new Date().getFullYear();
+  tabGrafico: TabGrafico = 'dia';
+  readonly tabsGrafico: { id: TabGrafico; icono: string; texto: string }[] = [
+    { id: 'dia', icono: 'bar_chart', texto: 'Ventas por día' },
+    { id: 'productos', icono: 'inventory_2', texto: 'Productos del mes' },
+    { id: 'distribucion', icono: 'donut_large', texto: 'Distribución' },
+    { id: 'producto-dia', icono: 'query_stats', texto: 'Producto día a día' }
+  ];
+
+  // Filtros, búsqueda y orden de la tabla del día
+  busqueda = '';
+  filtroPago: FiltroPago = 'TODOS';
+  filtroBoleta: FiltroBoleta = 'TODAS';
+  ordenCampo = '';
+  ordenDir: 1 | -1 = 1;
+  ventasFiltradas: any[] = [];
+  readonly filtrosPago: FiltroPago[] = ['TODOS', 'EFECTIVO', 'TARJETA', 'TRANSFERENCIA'];
 
   // Propiedades de autenticación
   isAuthenticated: boolean = false;
@@ -106,7 +136,7 @@ export class HomeComponent {
 
   // Propiedades para los gráficos
   view: any = undefined; // undefined hace que el gráfico sea responsive
-  viewPie: [number, number] = [1200, 500]; // Vista más ancha para el gráfico de torta
+  viewPie: any = undefined; // responsive: toma el tamaño del contenedor
   showXAxis = true;
   showYAxis = true;
   gradient = false;
@@ -122,7 +152,15 @@ export class HomeComponent {
     name: 'customScheme',
     selectable: true,
     group: ScaleType.Ordinal,
-    domain: ['#f44336', '#ff9800', '#ffeb3b', '#4caf50', '#2196f3', '#9c27b0']
+    domain: ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#14b8a6', '#ec4899']
+  };
+
+  // Un solo color para series temporales (días del mes)
+  colorSchemeDia: Color = {
+    name: 'diaScheme',
+    selectable: true,
+    group: ScaleType.Ordinal,
+    domain: ['#4f46e5']
   };
 
   constructor(private api: ApiService, private router: Router) {
@@ -280,6 +318,7 @@ export class HomeComponent {
       this.socket = new WebSocket(wsUrl);
 
       this.socket.onopen = (event) => {
+        this.wsConectado = true;
         console.log('✅ WebSocket conectado exitosamente');
       };
 
@@ -306,6 +345,7 @@ export class HomeComponent {
 
       this.socket.onclose = (event) => {
         console.log('⚫ WebSocket desconectado');
+        this.wsConectado = false;
         this.socket = null;
         // Intentar reconectar después de 5 segundos
         setTimeout(() => {
@@ -471,6 +511,7 @@ export class HomeComponent {
     // Enviar fecha completa (primer día del mes) para el SP
     this.MesActual = this.fecha.getFullYear()+"-"+(this.fecha.getMonth()+1).toString().padStart(2,'0')+"-01";
     this.nombreMesActual = this.obtenerNombreMes(this.fecha.getMonth());
+    this.anioActual = this.fecha.getFullYear();
     this.MesActualFormat = this.MesActual;
 
     this.api.getVentasEstadistica(this.MesActual).subscribe((data: any) => {
@@ -487,8 +528,10 @@ export class HomeComponent {
     this.ChangedFormat2 = this.fecha.getDate().toString().padStart(2,'0');
 
     this.api.getVentasDia(this.changed).subscribe((data: any) => {
-      this.dataconsultaventas = data;
+      this.dataconsultaventas = data || [];
+      this.ultimaActualizacion = new Date();
       this.calcularTotales(); // Calcular totales después de recibir los datos
+      this.aplicarFiltros();
       this.verificarBoletasEmitidas(); // Verificar estado de boletas
     });
   }
@@ -533,6 +576,7 @@ export class HomeComponent {
     try {
       // Esperar a que todas las consultas terminen
       await Promise.all(promesas);
+      this.aplicarFiltros(); // el estado de boleta puede afectar el filtro activo
       console.log('Verificación de boletas completada');
     } catch (error: any) {
       console.error('Error general al verificar boletas:', error);
@@ -564,6 +608,22 @@ export class HomeComponent {
   formatearMonto(valor: number): string {
     return Math.round(valor).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   }
+
+  // ---- Formato chileno para ngx-charts (por defecto usa toLocaleString del navegador: comas y decimales) ----
+  /** Montos: punto como separador de miles, sin decimales */
+  readonly fmtMonto = (valor: any): string => this.formatearMonto(Number(valor) || 0);
+
+  /** Ticks del eje Y: oculta ticks fraccionarios (0.5, 1.5…) que d3 genera con valores pequeños */
+  readonly fmtEje = (valor: any): string => (Number.isInteger(Number(valor)) ? this.fmtMonto(valor) : '');
+
+  /** Porcentajes de la leyenda de la torta: enteros (la leyenda agrega el "%") */
+  readonly fmtPorcentaje = (valor: any): string => String(Math.round(Number(valor) || 0));
+
+  /** Tooltip del gráfico de torta (ngx-charts lo inserta como HTML) */
+  readonly fmtTooltipTorta = (arc: any): string => {
+    const nombre = String(arc?.data?.name ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+    return `<span class="tooltip-label">${nombre}</span><span class="tooltip-val">${this.fmtMonto(arc?.data?.value)}</span>`;
+  };
 
   // Método para calcular el total de ventas del mes
   calcularTotalVentasMes(): void {
@@ -699,8 +759,10 @@ export class HomeComponent {
     this.ChangedFormat2 = fechaSeleccionada.getDate().toString().padStart(2,'0');
 
     this.api.getVentasDia(this.changed).subscribe((data: any) => {
-      this.dataconsultaventas = data;
+      this.dataconsultaventas = data || [];
+      this.ultimaActualizacion = new Date();
       this.calcularTotales(); // Calcular totales
+      this.aplicarFiltros();
       this.verificarBoletasEmitidas(); // Verificar estado de boletas
     });
   }
@@ -754,6 +816,7 @@ export class HomeComponent {
 
       // Actualizar la fila visualmente
       this.dataconsultaventas[index] = { ...item };
+      this.aplicarFiltros();
 
       // Ya no mostramos alert de confirmación
 
@@ -1274,12 +1337,24 @@ export class HomeComponent {
     console.log(event);
   }
 
+  // Exporta las ventas visibles (respeta búsqueda, filtros y orden) con montos numéricos
   exportToExcel(): void {
-    const element = document.getElementById('excel-table');
-    const ws: XLSX.WorkSheet = XLSX.utils.table_to_sheet(element);
+    const filas = this.ventasFiltradas.map((v: any, i: number) => ({
+      '#': i + 1,
+      'idventa': v.idventa,
+      'fechaventa': this.formatearFechaVenta(v.fechaventa),
+      'Items': Number(v.totalarticulos) || 0,
+      'Subtotal': Number(v.subtotalventa) || 0,
+      'iva': Number(v.iva) || 0,
+      'IMPORTE': Number(v.totalimporte) || 0,
+      'tipopago': v.tipopago,
+      'estadotransbank': v.estadotransbank,
+      'BOLETA': this.esBoletaEmitida(v) ? `Folio ${v.numeroFolio || 'N/A'}` : 'Sin emitir'
+    }));
+    const ws: XLSX.WorkSheet = XLSX.utils.json_to_sheet(filas);
     const wb: XLSX.WorkBook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
-    XLSX.writeFile(wb, 'ventas-detalle.xlsx');
+    XLSX.writeFile(wb, `ventas-detalle-${this.changed || 'dia'}.xlsx`);
   }
 
   // Alias para compatibilidad
@@ -1336,5 +1411,171 @@ export class HomeComponent {
     this.showConfirmModal = false;
     this.confirmCallback = null;
     this.confirmModalData = null;
+  }
+
+  // ========== INTERFAZ RENOVADA: NAVEGACIÓN, FILTROS E INDICADORES ==========
+
+  /** Vuelve al mes y día actuales y recarga todo el panel */
+  irHoy(): void {
+    this.fecha = new Date();
+    this.getVentasEstadistica();
+    this.getVentasDia();
+    this.getVentasEstadisticaProductos();
+  }
+
+  /** Recarga los datos visibles sin registrar una nueva auditoría de acceso */
+  refrescar(): void {
+    this.getVentasEstadistica();
+    this.getVentasDia();
+    this.getVentasEstadisticaProductos();
+  }
+
+  esBoletaEmitida(v: any): boolean {
+    return v?.trazastattransbk === 'EMITIDO' || !!v?.boletaEmitida;
+  }
+
+  private static readonly MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+  /**
+   * Formatea fechaventa como DD-MMM-YYYY HH24:MI:SS (ej. 07-dic-2026 16:58:59).
+   * Acepta ISO ("2026-12-07T16:58:59.000-03:00") o "DD-MM-YYYY HH:mm:ss".
+   * Toma la hora tal como viene (hora de Chile del servidor), sin convertir a la zona del navegador.
+   * Si no reconoce el formato, devuelve el valor original.
+   */
+  formatearFechaVenta(fecha: any): string {
+    const texto = String(fecha ?? '');
+    const iso = texto.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/);
+    const cl = texto.match(/^(\d{2})-(\d{2})-(\d{4})[T ](\d{2}):(\d{2})(?::(\d{2}))?/);
+    const [anio, mes, dia, hh, mi, ss] = iso
+      ? [iso[1], iso[2], iso[3], iso[4], iso[5], iso[6]]
+      : cl ? [cl[3], cl[2], cl[1], cl[4], cl[5], cl[6]] : [];
+    const nombreMes = HomeComponent.MESES_CORTOS[Number(mes) - 1];
+    if (!anio || !nombreMes) return texto;
+    return `${dia}-${nombreMes}-${anio} ${hh}:${mi}:${ss ?? '00'}`;
+  }
+
+  clasePago(tipo: string): string {
+    return (tipo || '').toLowerCase();
+  }
+
+  /** Recalcula la lista visible de la tabla (búsqueda + filtros + orden) */
+  aplicarFiltros(): void {
+    const q = this.busqueda.trim().toLowerCase();
+    let lista = (this.dataconsultaventas || []).filter((v: any) => {
+      if (this.filtroPago !== 'TODOS' && (v.tipopago || '').toUpperCase() !== this.filtroPago) return false;
+      if (this.filtroBoleta === 'EMITIDAS' && !this.esBoletaEmitida(v)) return false;
+      if (this.filtroBoleta === 'PENDIENTES' && this.esBoletaEmitida(v)) return false;
+      if (q) {
+        const texto = [v.idventa, v.idcorrelativo, v.fechaventa, v.totalimporte, v.tipopago, v.estadotransbank, v.numeroFolio]
+          .join(' ').toLowerCase();
+        if (!texto.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (this.ordenCampo) {
+      const campo = this.ordenCampo;
+      const dir = this.ordenDir;
+      lista = [...lista].sort((a: any, b: any) =>
+        String(a[campo] ?? '').localeCompare(String(b[campo] ?? ''), 'es', { numeric: true }) * dir);
+    }
+
+    this.ventasFiltradas = lista;
+  }
+
+  ordenarPor(campo: string): void {
+    if (this.ordenCampo === campo) {
+      this.ordenDir = this.ordenDir === 1 ? -1 : 1;
+    } else {
+      this.ordenCampo = campo;
+      this.ordenDir = 1;
+    }
+    this.aplicarFiltros();
+  }
+
+  iconoOrden(campo: string): string {
+    if (this.ordenCampo !== campo) return 'unfold_more';
+    return this.ordenDir === 1 ? 'arrow_upward' : 'arrow_downward';
+  }
+
+  setFiltroPago(filtro: FiltroPago): void {
+    this.filtroPago = filtro;
+    this.aplicarFiltros();
+  }
+
+  setFiltroBoleta(filtro: FiltroBoleta): void {
+    this.filtroBoleta = this.filtroBoleta === filtro ? 'TODAS' : filtro;
+    this.aplicarFiltros();
+  }
+
+  limpiarFiltros(): void {
+    this.busqueda = '';
+    this.filtroPago = 'TODOS';
+    this.filtroBoleta = 'TODAS';
+    this.ordenCampo = '';
+    this.ordenDir = 1;
+    this.aplicarFiltros();
+  }
+
+  get hayFiltrosActivos(): boolean {
+    return !!this.busqueda.trim() || this.filtroPago !== 'TODOS' || this.filtroBoleta !== 'TODAS';
+  }
+
+  contarPago(tipo: FiltroPago): number {
+    const ventas = this.dataconsultaventas || [];
+    if (tipo === 'TODOS') return ventas.length;
+    return ventas.filter((v: any) => (v.tipopago || '').toUpperCase() === tipo).length;
+  }
+
+  /** Índice de la venta en la lista original (los métodos existentes lo usan) */
+  indiceOriginal(item: any): number {
+    return (this.dataconsultaventas || []).indexOf(item);
+  }
+
+  trackByVenta(index: number, item: any): any {
+    return item?.idcorrelativo ?? index;
+  }
+
+  porcentaje(valor: number, total: number): number {
+    return total > 0 ? Math.round((valor * 100) / total) : 0;
+  }
+
+  // ---- Indicadores del día ----
+  get cantidadVentasDia(): number {
+    return (this.dataconsultaventas || []).length;
+  }
+
+  get totalEfectivoDia(): number {
+    return this.totalMonto - this.totalTarjeta;
+  }
+
+  get ticketPromedioDia(): number {
+    return this.cantidadVentasDia ? this.totalMonto / this.cantidadVentasDia : 0;
+  }
+
+  get boletasPendientesDia(): number {
+    return (this.dataconsultaventas || []).filter((v: any) => !this.esBoletaEmitida(v)).length;
+  }
+
+  // ---- Indicadores del mes ----
+  get diasConVentas(): number {
+    return this.dataestadistica.filter((d: any) => Number(d.value) > 0).length;
+  }
+
+  get promedioDiarioMes(): number {
+    return this.diasConVentas ? this.totalVentasMes / this.diasConVentas : 0;
+  }
+
+  get mejorDiaNombre(): string {
+    const mejor = this.dataestadistica.reduce((m: any, d: any) => (!m || Number(d.value) > Number(m.value) ? d : m), null);
+    return mejor && Number(mejor.value) > 0 ? String(mejor.name) : '—';
+  }
+
+  get mejorDiaValor(): number {
+    return this.dataestadistica.reduce((max: number, d: any) => Math.max(max, Number(d.value) || 0), 0);
+  }
+
+  get totalPagosMes(): number {
+    return this.totalEfectivoMes + this.totalTarjetaMes;
   }
 }
