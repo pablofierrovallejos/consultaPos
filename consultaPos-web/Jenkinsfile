@@ -1,6 +1,6 @@
 // CD del front de ventas (servicio-ng-front-vtas).
 // Jenkins en 192.168.2.98, job multibranch "consultaPos-web" (definido en terraform-y-configs/cicd/jenkins/casc.yaml).
-// Plan y decisiones: consultaPos-web/memoria.md
+// Plan y decisiones: repo de infraestructura (terraform-y-configs/cicd/memoria.md)
 //
 //   Todas las ramas: Checkout → Build (imagen Docker, el build de Angular corre dentro)
 //   Solo main:       Versión nueva → Push a Docker Hub → Deploy Talcahuano → Verificar (rollback si falla) → Tag git
