@@ -1,0 +1,9 @@
+# 1. Detener y eliminar el contenedor frontend actual (si existe)
+docker stop servicio-ng-front-vtas
+docker rm servicio-ng-front-vtas
+
+# 2. Levantar el frontend en la misma red springcloud (con variables de .env)
+sudo docker run -d --name servicio-ng-front-vtas --env-file .env --network springcloud -p 8080:80 --restart always 96552333aa/servicio-ng-front-vtas:v44
+
+# 3. Verificar que ambos contenedores están en la misma red
+docker network inspect springcloud | grep -E "servicio-productos|servicio-ng-front-vtas"

@@ -1,0 +1,50 @@
+:host {
+  display: block;
+  min-height: 100%;
+  background: #edf3f0;
+}
+
+.energy-dashboard {
+  max-width: 1600px;
+  margin: 0 auto;
+  padding: 6px 24px 24px;
+}
+
+.grafana-frame {
+  min-height: 720px;
+  margin-top: 18px;
+  overflow: hidden;
+  border: 1px solid #c5d5cf;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 10px 24px rgba(24, 68, 59, 0.12);
+}
+
+.grafana-frame iframe {
+  display: block;
+  width: 100%;
+  height: 78vh;
+  min-height: 720px;
+  border: 0;
+}
+
+.grafana-frame + .grafana-frame {
+  margin-top: 0;
+}
+
+.grafana-gauges,
+.grafana-gauges iframe {
+  min-height: 0;
+}
+
+/* 64px de toolbar + 36px de padding del contenedor */
+.grafana-gauges iframe {
+  height: calc(100vh - 100px);
+  min-height: 500px;
+}
+
+@media (max-width: 700px) {
+  .energy-dashboard {
+    padding: 6px 16px 16px;
+  }
+}

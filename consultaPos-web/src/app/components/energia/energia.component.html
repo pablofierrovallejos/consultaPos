@@ -1,0 +1,21 @@
+<mat-toolbar color="primary">
+  <span>Login |</span>
+  <button (click)="iraproductos()">Productos</button> |
+  <button (click)="iraventas()">Ventas</button> |
+  <button (click)="iraenergia()">Energía</button> |
+  <button (click)="iragastos()">Gastos</button> |
+  <button (click)="iraconciliacion()">Conciliación</button>
+</mat-toolbar>
+
+<main class="energy-dashboard">
+  <section class="grafana-frame grafana-gauges" aria-label="Gauges de potencia">
+    <iframe
+      [src]="grafanaGaugesUrl"
+      title="Gauges de potencia"
+      allow="fullscreen"
+      loading="lazy">
+    </iframe>
+  </section>
+
+
+</main>

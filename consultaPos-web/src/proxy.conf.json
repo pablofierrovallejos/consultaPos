@@ -1,0 +1,17 @@
+{
+  "/api/ventas": {
+      "target": "http://localhost:8001",
+      "secure": false,
+      "changeOrigin": true,
+      "logLevel": "debug",
+      "pathRewrite": {
+        "^/api/ventas": "/api"
+      }
+  },
+  "/api": {
+      "target": "http://localhost:8001",
+      "secure": false,
+      "changeOrigin": true,
+      "logLevel": "debug"
+  }
+}
