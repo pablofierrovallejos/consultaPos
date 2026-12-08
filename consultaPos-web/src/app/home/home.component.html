@@ -139,7 +139,7 @@
         <h2><mat-icon>insights</mat-icon>Análisis de {{ nombreMesActual }}</h2>
         <div class="tabs" role="tablist">
           <button *ngFor="let t of tabsGrafico" role="tab" class="tab" [class.active]="tabGrafico === t.id"
-                  [attr.aria-selected]="tabGrafico === t.id" (click)="tabGrafico = t.id">
+                  [attr.aria-selected]="tabGrafico === t.id" (click)="seleccionarTab(t.id)">
             <mat-icon>{{ t.icono }}</mat-icon><span>{{ t.texto }}</span>
           </button>
         </div>
@@ -165,6 +165,112 @@
         <ng-container *ngIf="tabGrafico === 'dia' && dataestadistica.length">
           <ng-container *ngTemplateOutlet="escalaRendimiento; context: { $implicit: '$' + formatearMonto(promedioDia) }"></ng-container>
         </ng-container>
+
+        <!-- Ventas por mes: año completo, opcionalmente contra el año anterior -->
+        <div *ngIf="tabGrafico === 'anual'" class="anual">
+          <div class="toolbar anual-toolbar">
+            <div class="period">
+              <button class="icon-btn" (click)="cambiarAnio(-1)" title="Año anterior"><mat-icon>chevron_left</mat-icon></button>
+              <span class="period-label"><mat-icon>date_range</mat-icon>{{ anioAnalisis }}</span>
+              <button class="icon-btn" (click)="cambiarAnio(1)" [disabled]="anioAnalisis >= anioHoy" title="Año siguiente"><mat-icon>chevron_right</mat-icon></button>
+            </div>
+            <label class="switch">
+              <input type="checkbox" [(ngModel)]="compararAnioAnterior">
+              <i></i><span>Comparar con {{ anioAnalisis - 1 }}</span>
+            </label>
+            <span class="leyenda-anios" *ngIf="compararAnioAnterior">
+              <span><i [style.background]="COLOR_ANIO_ANTERIOR"></i>{{ anioAnalisis - 1 }}</span>
+              <span><i [style.background]="COLOR_ANIO_ACTUAL"></i>{{ anioAnalisis }}</span>
+            </span>
+            <span class="spinner dark" *ngIf="cargandoAnual" title="Cargando"></span>
+          </div>
+
+          <div class="alert alert-warn" *ngIf="errorAnual"><mat-icon>warning</mat-icon>{{ errorAnual }}</div>
+
+          <ng-container *ngIf="filasMes.length">
+            <div class="anual-kpis">
+              <div class="stat">
+                <span>Total {{ anioAnalisis }}</span>
+                <strong>${{ formatearMonto(totalAnual) }}</strong>
+              </div>
+              <div class="stat" *ngIf="compararAnioAnterior && periodoComparado">
+                <span>{{ anioAnalisis }} vs {{ anioAnalisis - 1 }} ({{ periodoComparado }})</span>
+                <strong [class.t-green]="(variacionCerrada ?? 0) > 0" [class.t-red]="(variacionCerrada ?? 0) < 0">
+                  {{ variacionCerrada === null ? '—' : (variacionCerrada > 0 ? '+' : '') + variacionCerrada + '%' }}
+                </strong>
+                <small class="muted" title="Solo meses cerrados con ventas en ambos años">${{ formatearMonto(totalCerradoActual) }} vs ${{ formatearMonto(totalCerradoAnterior) }} · meses con ventas en ambos años</small>
+              </div>
+              <div class="stat" *ngIf="mejorMesAnual as mejor">
+                <span>Mejor mes</span>
+                <strong>{{ mejor.nombre }}</strong>
+                <small class="muted">${{ formatearMonto(mejor.actual || 0) }}</small>
+              </div>
+            </div>
+
+            <div class="chart-box" *ngIf="!compararAnioAnterior">
+              <ngx-charts-bar-vertical
+                [view]="view" [scheme]="colorSchemeDia" [customColors]="coloresAnual" [results]="datosAnual"
+                [xAxis]="true" [yAxis]="true" [legend]="false"
+                [showXAxisLabel]="true" [showYAxisLabel]="true" [xAxisLabel]="'Meses de ' + anioAnalisis" [yAxisLabel]="yAxisLabel"
+                [showDataLabel]="true" [roundEdges]="false" [barPadding]="10"
+                [yAxisTickFormatting]="fmtEje" [dataLabelFormatting]="fmtMontoSinCero">
+                <ng-template #tooltipTemplate let-model="model">
+                  <span class="tooltip-label">{{ model.name }} {{ anioAnalisis }}</span>
+                  <span class="tooltip-val">{{ fmtMonto(model.value) }}</span>
+                  <span class="tooltip-label">{{ variacionPorNombre(model.name) }}</span>
+                </ng-template>
+              </ngx-charts-bar-vertical>
+            </div>
+            <div class="escala-rend" *ngIf="!compararAnioAnterior">
+              <span>Bajo el promedio</span>
+              <i class="escala-barra"></i>
+              <span>Sobre el promedio</span>
+              <span class="escala-hoy" *ngIf="anioAnalisis === anioHoy"><i></i>Mes en curso (no se compara)</span>
+              <span class="escala-prom">Promedio por mes cerrado con ventas: <b>${{ formatearMonto(promedioMesAnual) }}</b></span>
+            </div>
+
+            <div class="chart-box" *ngIf="compararAnioAnterior">
+              <ngx-charts-bar-vertical-2d
+                [view]="view" [scheme]="colorSchemeBar" [customColors]="coloresAnualComparado" [results]="datosAnualComparado"
+                [xAxis]="true" [yAxis]="true" [legend]="false"
+                [showXAxisLabel]="false" [showYAxisLabel]="true" [yAxisLabel]="yAxisLabel"
+                [roundEdges]="false" [barPadding]="2" [groupPadding]="10"
+                [yAxisTickFormatting]="fmtEje">
+                <ng-template #tooltipTemplate let-model="model">
+                  <span class="tooltip-label">{{ model.series }} {{ model.name }}</span>
+                  <span class="tooltip-val">{{ fmtMonto(model.value) }}</span>
+                  <span class="tooltip-label">{{ variacionPorNombre(model.series) }}</span>
+                </ng-template>
+              </ngx-charts-bar-vertical-2d>
+            </div>
+
+            <div class="table-wrap anual-tabla" *ngIf="compararAnioAnterior">
+              <table class="table">
+                <thead>
+                  <tr><th>Mes</th><th class="num">{{ anioAnalisis }}</th><th class="num">{{ anioAnalisis - 1 }}</th><th class="num">Variación</th></tr>
+                </thead>
+                <tbody>
+                  <tr *ngFor="let f of filasMes" [class.en-curso]="f.enCurso">
+                    <td>{{ f.nombre }}<small class="muted" *ngIf="f.enCurso"> · en curso</small></td>
+                    <td class="num">{{ f.actual === null ? '—' : '$' + formatearMonto(f.actual) }}</td>
+                    <td class="num muted">{{ f.anterior === null ? '—' : '$' + formatearMonto(f.anterior) }}</td>
+                    <td class="num">
+                      <ng-container *ngIf="!f.enCurso; else parcial">
+                        <span class="var" *ngIf="variacionMes(f) as v; else sinBase" [class.up]="v > 0" [class.down]="v < 0">
+                          <mat-icon>{{ v > 0 ? 'arrow_upward' : 'arrow_downward' }}</mat-icon>{{ v > 0 ? '+' : '' }}{{ v }}%
+                        </span>
+                        <ng-template #sinBase>
+                          <span class="muted">{{ variacionMes(f) === 0 ? '0%' : (f.actual ? 'sin ventas en ' + (anioAnalisis - 1) : '—') }}</span>
+                        </ng-template>
+                      </ng-container>
+                      <ng-template #parcial><span class="muted">parcial</span></ng-template>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </ng-container>
+        </div>
 
         <div class="chart-box" *ngIf="tabGrafico === 'productos'">
           <ngx-charts-bar-vertical *ngIf="dataestadisticaVentasProd.length; else sinDatos"

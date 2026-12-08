@@ -424,3 +424,43 @@ h1, h2, h3, p { margin: 0; }
 .escala-prom b { color: var(--text); font-weight: 600; }
 .escala-hoy { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; }
 .escala-hoy i { width: 10px; height: 10px; border-radius: 3px; background: #94a3b8; }
+
+/* ---------- Ventas por mes (año completo, contra el año anterior) ---------- */
+.t-red { color: var(--red); }
+.spinner.dark { border-color: #e2e8f0; border-top-color: var(--primary); }
+.panel-body > .anual > .toolbar.anual-toolbar { padding: 0 0 12px; }
+.anual-kpis {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  border: 1px solid var(--border); border-radius: 12px; margin-bottom: 8px;
+}
+.anual-kpis .stat small { font-size: 12px; }
+
+/* Interruptor "Comparar con el año anterior" */
+.switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; font-weight: 500; user-select: none; }
+.switch input { position: absolute; opacity: 0; pointer-events: none; }
+.switch i {
+  position: relative; width: 34px; height: 20px; border-radius: 999px; background: #cbd5e1; transition: background .15s;
+}
+.switch i::after {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, .25); transition: transform .15s;
+}
+.switch input:checked + i { background: var(--primary); }
+.switch input:checked + i::after { transform: translateX(14px); }
+.switch input:focus-visible + i { box-shadow: 0 0 0 3px rgba(79, 70, 229, .25); }
+
+.anual-tabla { margin-top: 12px; border: 1px solid var(--border); border-radius: 12px; }
+.anual-tabla .table td, .anual-tabla .table th { padding: 7px 14px; }
+.anual-tabla tr.en-curso td { background: #f8fafc; }
+.var { display: inline-flex; align-items: center; gap: 2px; font-weight: 600; }
+.var mat-icon { font-size: 15px; width: 15px; height: 15px; }
+.var.up { color: var(--green); }
+.var.down { color: var(--red); }
+
+@media (max-width: 768px) {
+  .anual-kpis { grid-template-columns: 1fr; }
+  .anual-kpis .stat { border-right: 0; border-bottom: 1px solid var(--border); }
+}
+.leyenda-anios { display: inline-flex; gap: 14px; font-size: 13px; color: var(--muted); }
+.leyenda-anios span { display: inline-flex; align-items: center; gap: 6px; }
+.leyenda-anios i { width: 12px; height: 12px; border-radius: 3px; }
