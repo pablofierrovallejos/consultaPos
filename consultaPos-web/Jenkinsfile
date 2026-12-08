@@ -1,0 +1,189 @@
+// CD del front de ventas (servicio-ng-front-vtas).
+// Jenkins en 192.168.2.98, job multibranch "consultaPos-web" (definido en terraform-y-configs/cicd/jenkins/casc.yaml).
+// Plan y decisiones: consultaPos-web/memoria.md
+//
+//   Todas las ramas: Checkout → Build (imagen Docker, el build de Angular corre dentro)
+//   Solo main:       Versión nueva → Push a Docker Hub → Deploy Talcahuano → Verificar (rollback si falla) → Tag git
+//
+// Para desplegar: subir la versión (npm version minor --no-git-tag-version), commit y merge a main.
+// Si la versión de package.json ya está publicada en Docker Hub, main no despliega.
+pipeline {
+  agent any
+
+  options {
+    disableConcurrentBuilds()
+    timeout(time: 30, unit: 'MINUTES')
+    skipDefaultCheckout()
+  }
+
+  environment {
+    APP       = 'servicio-ng-front-vtas'
+    IMAGE     = '96552333aa/servicio-ng-front-vtas'
+    APP_DIR   = 'consultaPos-web'
+    TAL_HOST  = '192.168.2.93'
+    TAL_URL   = 'http://192.168.2.93:8080'
+    SSH_OPTS  = '-o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10'
+  }
+
+  stages {
+    stage('Checkout') {
+      steps {
+        script {
+          def scmVars = checkout scm
+          env.GIT_SHA = sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()
+          env.GIT_COMMIT_FULL = sh(script: 'git rev-parse HEAD', returnStdout: true).trim()
+          env.VERSION = readJSON(file: "${APP_DIR}/package.json").version
+          env.TAG = "v${env.VERSION}"
+          env.LOCAL_IMAGE = "${env.IMAGE}:ci-${env.GIT_SHA}"
+          // ¿Cambió el front desde el último build exitoso? (sin contar documentación)
+          def prev = scmVars.GIT_PREVIOUS_SUCCESSFUL_COMMIT
+          def sinCambios = prev && sh(returnStatus: true, script: """
+              git diff --quiet ${prev} HEAD -- ${APP_DIR}/ \
+                ':(exclude)${APP_DIR}/*.md' ':(exclude)${APP_DIR}/leeme.txt'
+            """) == 0
+          env.CAMBIOS = sinCambios ? 'no' : 'si'
+          currentBuild.displayName = "#${BUILD_NUMBER} ${env.TAG} ${env.GIT_SHA}"
+          currentBuild.description = sinCambios ? "sin cambios en ${APP_DIR}/ desde ${prev.substring(0, 7)}" : null
+          echo "Versión ${env.TAG} · commit ${env.GIT_SHA} · rama ${env.BRANCH_NAME} · cambios en el front: ${env.CAMBIOS}"
+        }
+      }
+    }
+
+    stage('Build') {
+      when { environment name: 'CAMBIOS', value: 'si' }
+      steps {
+        dir(APP_DIR) {
+          sh '''
+            docker build \
+              --build-arg VERSION="$VERSION" \
+              --build-arg GIT_SHA="$GIT_SHA" \
+              -t "$LOCAL_IMAGE" .
+            docker inspect "$LOCAL_IMAGE" --format 'labels: {{json .Config.Labels}}'
+          '''
+        }
+      }
+    }
+
+    stage('Versión nueva') {
+      when { allOf { branch 'main'; environment name: 'CAMBIOS', value: 'si' } }
+      steps {
+        script {
+          def r = sh(returnStatus: true, script: '''
+            out=$(docker manifest inspect "$IMAGE:$TAG" 2>&1) && exit 0
+            echo "$out" | grep -qiE 'no such manifest|not found|manifest unknown' && exit 10
+            echo "$out" >&2; exit 20
+          ''')
+          if (r == 0) {
+            error("${IMAGE}:${TAG} ya está publicada en Docker Hub. Suba la versión en ${APP_DIR}/package.json " +
+                  "(npm version minor --no-git-tag-version) para desplegar este cambio.")
+          } else if (r != 10) {
+            error('No se pudo consultar Docker Hub; no se despliega a ciegas.')
+          }
+          echo "${TAG} no existe en Docker Hub: se publica."
+        }
+      }
+    }
+
+    stage('Push') {
+      when { allOf { branch 'main'; environment name: 'CAMBIOS', value: 'si' } }
+      steps {
+        withCredentials([usernamePassword(credentialsId: 'dockerhub', usernameVariable: 'HUB_USER', passwordVariable: 'HUB_TOKEN')]) {
+          sh '''
+            export DOCKER_CONFIG="$WORKSPACE_TMP/docker"   # login solo para este build
+            mkdir -p "$DOCKER_CONFIG"
+            trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+            echo "$HUB_TOKEN" | docker login -u "$HUB_USER" --password-stdin
+            docker tag "$LOCAL_IMAGE" "$IMAGE:$TAG"
+            docker push "$IMAGE:$TAG"
+          '''
+        }
+      }
+    }
+
+    stage('Deploy Talcahuano') {
+      when { allOf { branch 'main'; environment name: 'CAMBIOS', value: 'si' } }
+      steps {
+        sshagent(credentials: ['ssh-deployer-93']) {
+          script {
+            def st = sh(returnStdout: true, script: 'ssh $SSH_OPTS deployer@$TAL_HOST status $APP').trim()
+            env.TAL_PREV = ''
+            for (String linea : st.split('\n')) {
+              if (linea.startsWith('IMAGE_TAG=')) { env.TAL_PREV = linea.substring(10).trim() }
+            }
+            echo "Talcahuano: ${env.TAL_PREV ?: '(sin versión)'} → ${TAG}"
+          }
+          // deploy-compose.sh hace health check HTTP y, si falla, vuelve solo a la versión anterior
+          sh 'ssh $SSH_OPTS deployer@$TAL_HOST deploy $APP $TAG'
+        }
+      }
+    }
+
+    stage('Verificar Talcahuano') {
+      when { allOf { branch 'main'; environment name: 'CAMBIOS', value: 'si' } }
+      steps {
+        script {
+          def ok = false
+          def visto = ''
+          for (int i = 0; i < 12 && !ok; i++) {
+            visto = sh(returnStdout: true,
+                       script: 'curl -fsS --max-time 5 "$TAL_URL/assets/version.json?ts=$(date +%s)" || true').trim()
+            try {
+              def v = readJSON(text: visto ?: '{}')
+              ok = (v.version == env.VERSION && v.commit == env.GIT_SHA)
+            } catch (ignored) { }
+            if (!ok) { sleep(time: 5, unit: 'SECONDS') }
+          }
+          if (!ok) {
+            echo "version.json esperado: ${VERSION} / ${GIT_SHA} · recibido: ${visto}"
+            if (env.TAL_PREV) {
+              sshagent(credentials: ['ssh-deployer-93']) {
+                sh 'ssh $SSH_OPTS deployer@$TAL_HOST deploy $APP $TAL_PREV'
+              }
+              error("Verificación fallida en Talcahuano: se volvió a ${env.TAL_PREV}.")
+            }
+            error('Verificación fallida en Talcahuano y no había versión anterior a la que volver.')
+          }
+          echo "Talcahuano sirve ${VERSION} (${GIT_SHA})."
+        }
+      }
+    }
+
+    stage('Tag git') {
+      when { allOf { branch 'main'; environment name: 'CAMBIOS', value: 'si' } }
+      steps {
+        // Opcional hasta que exista la credencial github-tags: si falta, el stage queda amarillo
+        // y el despliegue (ya verificado) se considera exitoso.
+        catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE') {
+          withCredentials([usernamePassword(credentialsId: 'github-tags', usernameVariable: 'GH_USER', passwordVariable: 'GH_TOKEN')]) {
+            sh '''
+              git -c user.name="Jenkins CD" -c user.email="jenkins@i7k.local" \
+                tag -a "$TAG" -m "$APP $TAG (build $BUILD_NUMBER)" "$GIT_COMMIT_FULL"
+              mkdir -p "$WORKSPACE_TMP"
+              printf '#!/bin/sh\\necho "$GH_TOKEN"\\n' > "$WORKSPACE_TMP/askpass" && chmod 700 "$WORKSPACE_TMP/askpass"
+              GIT_ASKPASS="$WORKSPACE_TMP/askpass" git push \
+                "https://$GH_USER@github.com/pablofierrovallejos/consultaPos.git" "refs/tags/$TAG"
+              rm -f "$WORKSPACE_TMP/askpass"
+            '''
+          }
+        }
+      }
+    }
+  }
+
+  post {
+    always {
+      sh '''
+        docker image rm "$LOCAL_IMAGE" 2>/dev/null || true
+        [ "$BRANCH_NAME" = main ] && docker image rm "$IMAGE:$TAG" 2>/dev/null || true
+      '''
+      cleanWs(deleteDirs: true, notFailBuild: true)
+    }
+    success {
+      script {
+        if (env.BRANCH_NAME == 'main' && env.CAMBIOS == 'si') {
+          currentBuild.description = "Desplegado ${TAG} en Talcahuano"
+        }
+      }
+    }
+  }
+}

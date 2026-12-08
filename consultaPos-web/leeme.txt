@@ -7,33 +7,34 @@
 #    Si el commit termina en "-dirty", el build se hizo con cambios sin commitear.
 ############################################################
 
-# ---------- EN EL PC DE DESARROLLO (carpeta consultaPos-web) ----------
+# ---------- DESPLIEGUE NORMAL: AUTOMÁTICO CON JENKINS ----------
+# Jenkins: http://192.168.2.98:8080  (job "consultaPos · front de ventas", Jenkinsfile en esta carpeta)
+#  - Ramas feature/*: Jenkins solo construye la imagen (verifica que compile).
+#  - Rama main: construye, publica en Docker Hub, despliega en Talcahuano (.93), verifica
+#    /assets/version.json y, si algo falla, vuelve sola a la versión anterior.
+#  - Jenkins revisa GitHub cada 2 minutos.
 
 # 1. Subir versión (minor = nuevo despliegue, patch = corrección pequeña)
 npm version minor --no-git-tag-version
 
-# 2. Commit + tag de git con la misma versión
-VERSION=$(node -p "require('./package.json').version")
-git add -A . && git commit -m "release $VERSION" && git tag -a v$VERSION -m "release $VERSION"
-git push && git push origin v$VERSION
+# 2. Commit y llevar a main (merge o push). Jenkins hace el resto, incluido el tag git v<versión>.
+#    Si la versión ya existe en Docker Hub, main NO despliega: hay que subir la versión.
 
-# 3. Construir y publicar la imagen (versión y commit quedan dentro de la imagen)
+# ---------- DESPLIEGUE O ROLLBACK MANUAL EN 192.168.2.93 ----------
+# El front corre con docker compose en /opt/apps/servicio-ng-front-vtas (ya no con docker run).
+# La versión está en /opt/apps/servicio-ng-front-vtas/.env (IMAGE_TAG); no editarla a mano.
+sudo -u deployer /opt/apps/bin/deploy-compose.sh status   servicio-ng-front-vtas
+sudo -u deployer /opt/apps/bin/deploy-compose.sh deploy   servicio-ng-front-vtas v1.54.0
+sudo -u deployer /opt/apps/bin/deploy-compose.sh rollback servicio-ng-front-vtas
+sudo -u deployer /opt/apps/bin/deploy-compose.sh history  servicio-ng-front-vtas
+# (configuración versionada en terraform-y-configs/cicd/talcahuano)
+
+# ---------- BUILD MANUAL (solo si Jenkins no está disponible) ----------
+VERSION=$(node -p "require('./package.json').version")
 docker build --build-arg VERSION=$VERSION --build-arg GIT_SHA=$(git rev-parse --short HEAD) \
   -t 96552333aa/servicio-ng-front-vtas:v$VERSION .
 docker push 96552333aa/servicio-ng-front-vtas:v$VERSION
-
-# ---------- EN EL SERVIDOR 192.168.2.93 ----------
-# (reemplazar X.Y.Z por la versión, ej. 1.54.0; actualizar también DOCKER_VERSION en .env)
-
-# 4. Detener y eliminar el contenedor frontend actual (si existe)
-sudo docker stop servicio-ng-front-vtas
-sudo docker rm servicio-ng-front-vtas
-
-# 5. Levantar el frontend en la misma red springcloud (con variables de .env)
-sudo docker run -d --name servicio-ng-front-vtas --env-file .env --network springcloud -p 8080:80 --restart always 96552333aa/servicio-ng-front-vtas:vX.Y.Z
-
-# 6. Verificar que ambos contenedores están en la misma red
-sudo docker network inspect springcloud | grep -E "servicio-productos|servicio-ng-front-vtas"
+git tag -a v$VERSION -m "release $VERSION" && git push origin v$VERSION
 
 # ---------- VERIFICAR QUÉ VERSIÓN ESTÁ DESPLEGADA ----------
 curl -s http://192.168.2.93:8080/assets/version.json
