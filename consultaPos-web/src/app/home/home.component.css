@@ -410,3 +410,17 @@ h1, h2, h3, p { margin: 0; }
   .fab { width: 56px; padding: 0; justify-content: center; }
   .tab span { display: none; }
 }
+
+/* ---------- Escala de color por rendimiento (barras día a día) ---------- */
+.escala-rend {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin-top: 10px; font-size: 12px; color: var(--muted);
+}
+.escala-barra {
+  width: 160px; height: 8px; border-radius: 999px;
+  background: linear-gradient(90deg, #dc2626 0%, #f97316 25%, #eab308 50%, #84cc16 75%, #16a34a 100%);
+}
+.escala-prom { margin-left: auto; }
+.escala-prom b { color: var(--text); font-weight: 600; }
+.escala-hoy { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; }
+.escala-hoy i { width: 10px; height: 10px; border-radius: 3px; background: #94a3b8; }

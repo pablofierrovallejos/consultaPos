@@ -148,7 +148,7 @@
       <div class="panel-body">
         <div class="chart-box" *ngIf="tabGrafico === 'dia'">
           <ngx-charts-bar-vertical *ngIf="dataestadistica.length; else sinDatos"
-            [view]="view" [scheme]="colorSchemeDia" [results]="dataestadistica" [gradient]="gradient"
+            [view]="view" [scheme]="colorSchemeDia" [customColors]="coloresDia" [results]="dataestadistica" [gradient]="gradient"
             [xAxis]="showXAxis" [yAxis]="showYAxis" [legend]="false"
             [showXAxisLabel]="showXAxisLabel" [showYAxisLabel]="showYAxisLabel"
             [xAxisLabel]="xAxisLabel" [yAxisLabel]="yAxisLabel" [showDataLabel]="showDataLabel"
@@ -158,9 +158,13 @@
             <ng-template #tooltipTemplate let-model="model">
               <span class="tooltip-label">{{ model.name }}</span>
               <span class="tooltip-val">{{ fmtMonto(model.value) }}</span>
+              <span class="tooltip-label">{{ textoVsPromedio(model.value, promedioDia, model.name) }}</span>
             </ng-template>
           </ngx-charts-bar-vertical>
         </div>
+        <ng-container *ngIf="tabGrafico === 'dia' && dataestadistica.length">
+          <ng-container *ngTemplateOutlet="escalaRendimiento; context: { $implicit: '$' + formatearMonto(promedioDia) }"></ng-container>
+        </ng-container>
 
         <div class="chart-box" *ngIf="tabGrafico === 'productos'">
           <ngx-charts-bar-vertical *ngIf="dataestadisticaVentasProd.length; else sinDatos"
@@ -200,7 +204,7 @@
           </div>
           <div class="chart-box" *ngIf="dataestadisticaVentasDiariaProd.length > 0">
             <ngx-charts-bar-vertical
-              [view]="view" [scheme]="colorSchemeDia" [results]="dataestadisticaVentasDiariaProd" [gradient]="gradient"
+              [view]="view" [scheme]="colorSchemeDia" [customColors]="coloresProductoDia" [results]="dataestadisticaVentasDiariaProd" [gradient]="gradient"
               [xAxis]="showXAxis" [yAxis]="showYAxis" [legend]="false"
               [showXAxisLabel]="showXAxisLabel" [showYAxisLabel]="showYAxisLabel"
               [xAxisLabel]="'Días del mes'" [yAxisLabel]="'Cantidad vendida'" [showDataLabel]="showDataLabel"
@@ -210,9 +214,13 @@
               <ng-template #tooltipTemplate let-model="model">
                 <span class="tooltip-label">{{ model.name }}</span>
                 <span class="tooltip-val">{{ fmtMonto(model.value) }}</span>
+                <span class="tooltip-label">{{ textoVsPromedio(model.value, promedioProductoDia, model.name) }}</span>
               </ng-template>
             </ngx-charts-bar-vertical>
           </div>
+          <ng-container *ngIf="dataestadisticaVentasDiariaProd.length > 0">
+            <ng-container *ngTemplateOutlet="escalaRendimiento; context: { $implicit: formatearMonto(promedioProductoDia) + ' unid.' }"></ng-container>
+          </ng-container>
           <div class="empty" *ngIf="dataestadisticaVentasDiariaProd.length === 0 && productoSeleccionado">
             <mat-icon>inbox</mat-icon><p>No hay ventas de <b>{{ productoSeleccionado }}</b> en {{ nombreMesActual }}</p>
           </div>
@@ -220,6 +228,17 @@
             <mat-icon>touch_app</mat-icon><p>Seleccione un producto para ver sus ventas día a día</p>
           </div>
         </div>
+
+        <!-- Leyenda de la escala de color por rendimiento (gráficos día a día) -->
+        <ng-template #escalaRendimiento let-promedio>
+          <div class="escala-rend" aria-label="Escala de color de las barras">
+            <span>Bajo el promedio</span>
+            <i class="escala-barra"></i>
+            <span>Sobre el promedio</span>
+            <span class="escala-hoy" *ngIf="diaEnCurso !== null"><i></i>Hoy (en curso, no se compara)</span>
+            <span class="escala-prom">Promedio por día con ventas: <b>{{ promedio }}</b></span>
+          </div>
+        </ng-template>
 
         <ng-template #sinDatos>
           <div class="empty"><mat-icon>bar_chart</mat-icon><p>Sin datos para {{ nombreMesActual }} {{ anioActual }}</p></div>

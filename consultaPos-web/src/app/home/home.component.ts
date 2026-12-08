@@ -155,13 +155,31 @@ export class HomeComponent {
     domain: ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#14b8a6', '#ec4899']
   };
 
-  // Un solo color para series temporales (días del mes)
+  // Color base de las series temporales (días del mes); cada barra lo reemplaza con customColors
   colorSchemeDia: Color = {
     name: 'diaScheme',
     selectable: true,
     group: ScaleType.Ordinal,
     domain: ['#4f46e5']
   };
+
+  // ---- Color por rendimiento: cada día se compara con el promedio de los días con ventas del mes ----
+  // 0,5× el promedio o menos = rojo · 1× = amarillo · 1,5× o más = verde. 5 tonos para que los
+  // intermedios no queden opacos (rojo→verde directo en RGB pasa por oliva).
+  private static readonly ESCALA_RENDIMIENTO: [number, number, number][] = [
+    [220, 38, 38],   // rojo     #dc2626
+    [249, 115, 22],  // naranjo  #f97316
+    [234, 179, 8],   // amarillo #eab308
+    [132, 204, 22],  // lima     #84cc16
+    [22, 163, 74]    // verde    #16a34a
+  ];
+  /** Día de hoy, aún en curso: no se compara (su total todavía crece) ni cuenta para el promedio */
+  static readonly COLOR_EN_CURSO = '#94a3b8';
+  diaEnCurso: number | null = null;
+  promedioDia = 0;
+  coloresDia: { name: string; value: string }[] = [];
+  promedioProductoDia = 0;
+  coloresProductoDia: { name: string; value: string }[] = [];
 
   constructor(private api: ApiService, private router: Router) {
     // Verificar autenticación al cargar
@@ -495,6 +513,46 @@ export class HomeComponent {
     }));
   }
 
+  /** ¿La barra es el día de hoy? Los nombres vienen como "Martes 8" */
+  esDiaEnCurso(nombre: string): boolean {
+    return this.diaEnCurso !== null && Number(String(nombre).trim().split(' ').pop()) === this.diaEnCurso;
+  }
+
+  /** Promedio de los días con ventas, sin el día en curso (los días en 0 no bajan el promedio) */
+  promedioPositivo(data: any[]): number {
+    const valores = (data || []).filter((d: any) => !this.esDiaEnCurso(d.name))
+      .map((d: any) => Number(d.value) || 0).filter(v => v > 0);
+    return valores.length ? valores.reduce((a, b) => a + b, 0) / valores.length : 0;
+  }
+
+  /** Color de una barra según su relación con el promedio: rojo (≤0,5×) → ámbar (1×) → verde (≥1,5×) */
+  colorRendimiento(valor: number, promedio: number): string {
+    if (!promedio) { return HomeComponent.COLOR_EN_CURSO; }
+    const t = Math.min(1, Math.max(0, valor / promedio - 0.5));   // 0,5× → 0 · 1× → 0,5 · 1,5× → 1
+    const escala = HomeComponent.ESCALA_RENDIMIENTO;
+    const tramo = Math.min(escala.length - 2, Math.floor(t * (escala.length - 1)));
+    const f = t * (escala.length - 1) - tramo;
+    const desde = escala[tramo], hasta = escala[tramo + 1];
+    const rgb = desde.map((c, i) => Math.round(c + (hasta[i] - c) * f));
+    return '#' + rgb.map(c => c.toString(16).padStart(2, '0')).join('');
+  }
+
+  coloresPorRendimiento(data: any[], promedio: number): { name: string; value: string }[] {
+    return (data || []).map((d: any) => ({
+      name: d.name,
+      value: this.esDiaEnCurso(d.name) ? HomeComponent.COLOR_EN_CURSO : this.colorRendimiento(Number(d.value) || 0, promedio)
+    }));
+  }
+
+  /** Texto del tooltip: "+23% sobre el promedio" / "-15% bajo el promedio" */
+  textoVsPromedio(valor: any, promedio: number, nombre?: string): string {
+    if (nombre && this.esDiaEnCurso(nombre)) { return 'Hoy · día en curso'; }
+    if (!promedio) { return ''; }
+    const pct = Math.round((Number(valor) / promedio - 1) * 100);
+    if (pct === 0) { return 'En el promedio'; }
+    return pct > 0 ? `+${pct}% sobre el promedio` : `${pct}% bajo el promedio`;
+  }
+
   getProductos(){
     this.api.getProductos().subscribe((data: any) => {
       this.dataProductos = data;
@@ -517,6 +575,11 @@ export class HomeComponent {
     this.api.getVentasEstadistica(this.MesActual).subscribe((data: any) => {
       console.log('Datos recibidos de estadística:', data);
       this.dataestadistica = this.validateChartData(data);
+      const hoy = new Date();
+      this.diaEnCurso = this.fecha.getFullYear() === hoy.getFullYear() && this.fecha.getMonth() === hoy.getMonth()
+        ? hoy.getDate() : null;
+      this.promedioDia = this.promedioPositivo(this.dataestadistica);
+      this.coloresDia = this.coloresPorRendimiento(this.dataestadistica, this.promedioDia);
       console.log('Datos validados para gráfico:', this.dataestadistica);
       this.calcularTotalVentasMes(); // Calcular total del mes
     });
@@ -693,6 +756,8 @@ export class HomeComponent {
     this.api.getEstadisticasVentasMesProd(fecha, nombreProducto).subscribe((data: any) => {
       console.log('Datos recibidos de ventas diarias del producto:', nombreProducto, data);
       this.dataestadisticaVentasDiariaProd = this.validateChartData(data);
+      this.promedioProductoDia = this.promedioPositivo(this.dataestadisticaVentasDiariaProd);
+      this.coloresProductoDia = this.coloresPorRendimiento(this.dataestadisticaVentasDiariaProd, this.promedioProductoDia);
       console.log('Datos validados para gráfico ventas diarias:', this.dataestadisticaVentasDiariaProd);
     }, error => {
       console.error('Error al cargar ventas diarias del producto:', error);
