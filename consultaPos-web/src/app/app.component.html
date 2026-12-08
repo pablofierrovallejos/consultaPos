@@ -1,2 +1,6 @@
 <router-outlet></router-outlet>
 <app-spinner></app-spinner>
+<div class="app-version"
+     title="Versión {{ appVersion.version }} · commit {{ appVersion.commit }} · build {{ appVersion.buildDate | date:'dd-MM-yyyy HH:mm' }}">
+  v{{ appVersion.version }} · {{ appVersion.commit }}
+</div>

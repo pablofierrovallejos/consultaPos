@@ -1,0 +1,19 @@
+/* Indicador discreto de la versión desplegada (esquina inferior derecha) */
+.app-version {
+  position: fixed;
+  right: 6px;
+  bottom: 4px;
+  z-index: 1000;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+  font: 11px/1.4 monospace;
+  opacity: 0.6;
+  pointer-events: auto;
+  user-select: text;
+}
+
+.app-version:hover {
+  opacity: 1;
+}

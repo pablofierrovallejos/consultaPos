@@ -1,10 +1,14 @@
 {
   "name": "consulta-post",
-  "version": "0.0.0",
+  "version": "1.53.0",
   "scripts": {
     "ng": "ng",
+    "version:gen": "node scripts/gen-version.js",
+    "prestart": "node scripts/gen-version.js",
     "start": "ng serve -o --proxy-config proxy.conf.json --host 0.0.0.0",
+    "prebuild": "node scripts/gen-version.js",
     "build": "ng build",
+    "prewatch": "node scripts/gen-version.js",
     "watch": "ng build --watch --configuration development",
     "test": "ng test"
   },

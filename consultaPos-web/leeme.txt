@@ -1,9 +1,40 @@
-# 1. Detener y eliminar el contenedor frontend actual (si existe)
-docker stop servicio-ng-front-vtas
-docker rm servicio-ng-front-vtas
+############################################################
+# VERSIONAMIENTO
+#  - La versión oficial está en package.json ("version").
+#  - Equivalencia con tags anteriores: v53 = 1.53.0, v54 = 1.54.0, ...
+#  - La misma versión se usa en: tag de git, tag de la imagen Docker y pie de página de la app.
+#  - La página muestra "v<versión> · <commit>" abajo a la derecha.
+#    Si el commit termina en "-dirty", el build se hizo con cambios sin commitear.
+############################################################
 
-# 2. Levantar el frontend en la misma red springcloud (con variables de .env)
-sudo docker run -d --name servicio-ng-front-vtas --env-file .env --network springcloud -p 8080:80 --restart always 96552333aa/servicio-ng-front-vtas:v44
+# ---------- EN EL PC DE DESARROLLO (carpeta consultaPos-web) ----------
 
-# 3. Verificar que ambos contenedores están en la misma red
-docker network inspect springcloud | grep -E "servicio-productos|servicio-ng-front-vtas"
+# 1. Subir versión (minor = nuevo despliegue, patch = corrección pequeña)
+npm version minor --no-git-tag-version
+
+# 2. Commit + tag de git con la misma versión
+VERSION=$(node -p "require('./package.json').version")
+git add -A . && git commit -m "release $VERSION" && git tag -a v$VERSION -m "release $VERSION"
+git push && git push origin v$VERSION
+
+# 3. Construir y publicar la imagen (versión y commit quedan dentro de la imagen)
+docker build --build-arg VERSION=$VERSION --build-arg GIT_SHA=$(git rev-parse --short HEAD) \
+  -t 96552333aa/servicio-ng-front-vtas:v$VERSION .
+docker push 96552333aa/servicio-ng-front-vtas:v$VERSION
+
+# ---------- EN EL SERVIDOR 192.168.2.93 ----------
+# (reemplazar X.Y.Z por la versión, ej. 1.54.0; actualizar también DOCKER_VERSION en .env)
+
+# 4. Detener y eliminar el contenedor frontend actual (si existe)
+sudo docker stop servicio-ng-front-vtas
+sudo docker rm servicio-ng-front-vtas
+
+# 5. Levantar el frontend en la misma red springcloud (con variables de .env)
+sudo docker run -d --name servicio-ng-front-vtas --env-file .env --network springcloud -p 8080:80 --restart always 96552333aa/servicio-ng-front-vtas:vX.Y.Z
+
+# 6. Verificar que ambos contenedores están en la misma red
+sudo docker network inspect springcloud | grep -E "servicio-productos|servicio-ng-front-vtas"
+
+# ---------- VERIFICAR QUÉ VERSIÓN ESTÁ DESPLEGADA ----------
+curl -s http://192.168.2.93:8080/assets/version.json
+sudo docker inspect servicio-ng-front-vtas --format '{{json .Config.Labels}}'

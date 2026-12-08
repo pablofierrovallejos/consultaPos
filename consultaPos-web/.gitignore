@@ -44,3 +44,7 @@ Thumbs.db
 # Variables de entorno (contiene IPs y configuración sensible)
 # Usar .env.example como plantilla
 .env
+
+# Versión generada en cada build por scripts/gen-version.js
+/src/environments/version.ts
+/src/assets/version.json
