@@ -1,57 +1,161 @@
-// CD del front de ventas (servicio-ng-front-vtas).
-// Jenkins en 192.168.2.98, job multibranch "consultaPos-web" (definido en terraform-y-configs/cicd/jenkins/casc.yaml).
+// CD del front de ventas (servicio-ng-front-vtas). Jenkins en 192.168.2.98.
 // Plan y decisiones: repo de infraestructura (terraform-y-configs/cicd/memoria.md)
 //
-//   Todas las ramas: Checkout → Build (imagen Docker, el build de Angular corre dentro)
-//   Solo main:       Versión nueva → Push a Docker Hub → Deploy Talcahuano → Verificar (rollback si falla) → Tag git
+// Lo usan dos jobs (definidos en terraform-y-configs/cicd/jenkins/casc.yaml):
 //
-// Para desplegar: subir la versión (npm version minor --no-git-tag-version), commit y merge a main.
-// Si la versión de package.json ya está publicada en Docker Hub, main no despliega.
+//  * consultaPos-web (multibranch, automático, revisa GitHub cada 2 min)
+//      - cualquier rama: compila la imagen (verifica que compile)
+//      - main: además publica v<versión> y la despliega en Talcahuano
+//
+//  * consultaPos-web-desplegar (manual, "Build with Parameters")
+//      - RAMA: rama a compilar · REGION: Talcahuano | Laja | Talcahuano y Laja | Ninguna (solo compilar)
+//      - main publica v<versión>; otras ramas publican v<versión>-<rama>.<commit>
+//      - si la imagen ya existe para el mismo código, se reutiliza (redesplegar o llevar a otra región)
+//
+// Despliegue: Talcahuano por SSH con deploy-compose.sh; Laja con kubectl. Cada región se verifica con
+// /assets/version.json (versión + commit) y, si no coincide, vuelve sola a la versión anterior.
 pipeline {
   agent any
 
   options {
     disableConcurrentBuilds()
-    timeout(time: 30, unit: 'MINUTES')
+    timeout(time: 40, unit: 'MINUTES')
     skipDefaultCheckout()
   }
 
   environment {
-    APP       = 'servicio-ng-front-vtas'
-    IMAGE     = '96552333aa/servicio-ng-front-vtas'
-    APP_DIR   = 'consultaPos-web'
-    TAL_HOST  = '192.168.2.93'
-    TAL_URL   = 'http://192.168.2.93:8080'
-    SSH_OPTS  = '-o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10'
+    APP         = 'servicio-ng-front-vtas'
+    IMAGE       = '96552333aa/servicio-ng-front-vtas'
+    APP_DIR     = 'consultaPos-web'
+    REPO_URL    = 'https://github.com/pablofierrovallejos/consultaPos.git'
+    TAL_HOST    = '192.168.2.93'
+    TAL_URL     = 'http://192.168.2.93:8080'
+    SSH_OPTS    = '-o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10'
+    LAJA_NS     = 'ventas'
+    LAJA_DEPLOY = 'servicio-ng-front-vtas'
   }
 
   stages {
-    stage('Checkout') {
+    stage('Preparar') {
       steps {
         script {
-          def scmVars = checkout scm
+          // Rutas que no cambian la aplicación (no obligan a subir versión ni a recompilar)
+          env.NO_APP = "':(exclude)${APP_DIR}/*.md' ':(exclude)${APP_DIR}/leeme.txt' ':(exclude)${APP_DIR}/Jenkinsfile'"
+
+          if (params.REGION) {
+            // ---- Job manual: rama y región elegidas ----
+            env.MANUAL = 'si'
+            def rama = (params.RAMA ?: 'main').replaceFirst('^origin/', '')
+            if (!(rama ==~ /[A-Za-z0-9._\/-]+/)) { error("Rama inválida: '${rama}'") }
+            env.RAMA = rama
+            checkout scmGit(branches: [[name: "refs/heads/${rama}"]], userRemoteConfigs: [[url: env.REPO_URL]])
+            env.CAMBIOS = 'si'
+            env.DEPLOY_TAL  = ['Talcahuano', 'Talcahuano y Laja'].contains(params.REGION) ? 'si' : 'no'
+            env.DEPLOY_LAJA = ['Laja', 'Talcahuano y Laja'].contains(params.REGION) ? 'si' : 'no'
+          } else {
+            // ---- Job multibranch: automático ----
+            env.MANUAL = 'no'
+            env.RAMA = env.BRANCH_NAME
+            def scmVars = checkout scm
+            def prev = scmVars.GIT_PREVIOUS_SUCCESSFUL_COMMIT
+            def sinCambios = prev && sh(returnStatus: true,
+              script: "git diff --quiet ${prev} HEAD -- ${APP_DIR}/ ${env.NO_APP}") == 0
+            env.CAMBIOS = sinCambios ? 'no' : 'si'
+            env.DEPLOY_TAL  = (env.RAMA == 'main' && env.CAMBIOS == 'si') ? 'si' : 'no'
+            env.DEPLOY_LAJA = 'no'   // automático a Laja: Fase 4 (hoy el front de ventas no existe en Laja)
+            if (sinCambios) { currentBuild.description = "sin cambios en ${APP_DIR}/ desde ${prev.substring(0, 7)}" }
+          }
+
           env.GIT_SHA = sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()
           env.GIT_COMMIT_FULL = sh(script: 'git rev-parse HEAD', returnStdout: true).trim()
           env.VERSION = readJSON(file: "${APP_DIR}/package.json").version
-          env.TAG = "v${env.VERSION}"
-          // Única por rama y build: dos ramas en el mismo commit no deben pisarse la imagen local
-          env.LOCAL_IMAGE = "${env.IMAGE}:ci-${env.BRANCH_NAME.replaceAll('[^A-Za-z0-9_.-]', '-')}-${env.BUILD_NUMBER}"
-          // ¿Cambió el front desde el último build exitoso? (sin contar documentación)
-          def prev = scmVars.GIT_PREVIOUS_SUCCESSFUL_COMMIT
-          def sinCambios = prev && sh(returnStatus: true, script: """
-              git diff --quiet ${prev} HEAD -- ${APP_DIR}/ \
-                ':(exclude)${APP_DIR}/*.md' ':(exclude)${APP_DIR}/leeme.txt'
-            """) == 0
-          env.CAMBIOS = sinCambios ? 'no' : 'si'
-          currentBuild.displayName = "#${BUILD_NUMBER} ${env.TAG} ${env.GIT_SHA}"
-          currentBuild.description = sinCambios ? "sin cambios en ${APP_DIR}/ desde ${prev.substring(0, 7)}" : null
-          echo "Versión ${env.TAG} · commit ${env.GIT_SHA} · rama ${env.BRANCH_NAME} · cambios en el front: ${env.CAMBIOS}"
+          env.ES_RELEASE = env.RAMA == 'main' ? 'si' : 'no'
+          def ramaTag = env.RAMA.toLowerCase().replaceAll('[^a-z0-9.-]', '-')
+          env.TAG = env.ES_RELEASE == 'si' ? "v${env.VERSION}" : "v${env.VERSION}-${ramaTag}.${env.GIT_SHA}"
+          if (env.TAG.length() > 128) { env.TAG = "v${env.VERSION}-rama.${env.GIT_SHA}" }
+          // Imagen local única por job y build: dos builds del mismo commit no se pisan
+          def local = "ci-${env.BUILD_TAG}".replaceAll('[^A-Za-z0-9_.-]', '-')
+          env.LOCAL_IMAGE = "${env.IMAGE}:${local.length() > 120 ? local.substring(local.length() - 120) : local}"
+          env.DESPLEGAR = (env.DEPLOY_TAL == 'si' || env.DEPLOY_LAJA == 'si') ? 'si' : 'no'
+          env.COMMIT_ESPERADO = env.GIT_SHA
+          env.REUSAR = 'no'
+
+          def destino = env.DEPLOY_TAL == 'si' ? (env.DEPLOY_LAJA == 'si' ? 'Talcahuano+Laja' : 'Talcahuano')
+                                               : (env.DEPLOY_LAJA == 'si' ? 'Laja' : 'sin deploy')
+          currentBuild.displayName = "#${BUILD_NUMBER} ${env.RAMA} ${env.TAG} → ${destino}"
+          echo "Rama ${env.RAMA} · commit ${env.GIT_SHA} · versión ${env.VERSION} · imagen ${env.TAG} · destino: ${destino}"
+        }
+      }
+    }
+
+    stage('Validar Laja') {
+      when { environment name: 'DEPLOY_LAJA', value: 'si' }
+      steps {
+        script {
+          // Antes de compilar o tocar Talcahuano: que Laja tenga credencial y el Deployment del front
+          def listo = false
+          try {
+            withCredentials([file(credentialsId: 'kubeconfig-laja', variable: 'KUBECONFIG')]) {
+              listo = sh(returnStatus: true,
+                         script: 'kubectl --request-timeout=15s -n "$LAJA_NS" get deployment "$LAJA_DEPLOY"') == 0
+            }
+          } catch (e) {
+            echo "Sin credencial kubeconfig-laja: ${e.message}"
+          }
+          if (!listo) {
+            error('Laja todavía no puede recibir el front de ventas: falta la credencial kubeconfig-laja (Fase 3) ' +
+                  "o el Deployment ${LAJA_NS}/${LAJA_DEPLOY} (Fase 4: backends y BD de ventas en Laja). " +
+                  'No se compiló ni se desplegó nada. Elija Talcahuano.')
+          }
+        }
+      }
+    }
+
+    stage('Imagen') {
+      when { environment name: 'DESPLEGAR', value: 'si' }
+      steps {
+        script {
+          def r = sh(returnStatus: true, script: '''
+            set +x
+            out=$(docker manifest inspect "$IMAGE:$TAG" 2>&1) && exit 0
+            echo "$out" | grep -qiE 'no such manifest|not found|manifest unknown' && exit 10
+            echo "$out" >&2; exit 20
+          ''')
+          if (r == 10) {
+            echo "${TAG} no existe en Docker Hub: se compila y se publica."
+          } else if (r != 0) {
+            error('No se pudo consultar Docker Hub; no se despliega a ciegas.')
+          } else {
+            // Ya publicada: ¿con el mismo código de la aplicación?
+            sh 'docker pull -q "$IMAGE:$TAG" > /dev/null'
+            def rev = sh(returnStdout: true, script: '''
+              docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE:$TAG"
+            ''').trim()
+            if (!(rev ==~ /[0-9a-f]{4,40}/)) { rev = '' }   // sin label o "-dirty": no se puede comparar
+            def igual = rev && sh(returnStatus: true,
+              script: "git cat-file -e ${rev}^{commit} && git diff --quiet ${rev} HEAD -- ${APP_DIR}/ ${env.NO_APP}") == 0
+            if (igual && env.MANUAL == 'si') {
+              env.REUSAR = 'si'
+              env.COMMIT_ESPERADO = rev
+              echo "${TAG} ya está publicada con el mismo código (commit ${rev}): se reutiliza sin recompilar."
+            } else if (env.ES_RELEASE == 'si') {
+              error("${IMAGE}:${TAG} ya está publicada (commit ${rev ?: '?'}) con otro código. Suba la versión en " +
+                    "${APP_DIR}/package.json (npm version minor --no-git-tag-version) para desplegar este cambio.")
+            } else {
+              error("${IMAGE}:${TAG} ya existe con otro código (commit ${rev ?: '?'}); no se sobrescribe.")
+            }
+          }
         }
       }
     }
 
     stage('Build') {
-      when { environment name: 'CAMBIOS', value: 'si' }
+      when {
+        allOf {
+          environment name: 'CAMBIOS', value: 'si'
+          environment name: 'REUSAR', value: 'no'
+        }
+      }
       steps {
         dir(APP_DIR) {
           sh '''
@@ -65,29 +169,13 @@ pipeline {
       }
     }
 
-    stage('Versión nueva') {
-      when { allOf { branch 'main'; environment name: 'CAMBIOS', value: 'si' } }
-      steps {
-        script {
-          def r = sh(returnStatus: true, script: '''
-            set +x
-            out=$(docker manifest inspect "$IMAGE:$TAG" 2>&1) && exit 0
-            echo "$out" | grep -qiE 'no such manifest|not found|manifest unknown' && exit 10
-            echo "$out" >&2; exit 20
-          ''')
-          if (r == 0) {
-            error("${IMAGE}:${TAG} ya está publicada en Docker Hub. Suba la versión en ${APP_DIR}/package.json " +
-                  "(npm version minor --no-git-tag-version) para desplegar este cambio.")
-          } else if (r != 10) {
-            error('No se pudo consultar Docker Hub; no se despliega a ciegas.')
-          }
-          echo "${TAG} no existe en Docker Hub: se publica."
+    stage('Push') {
+      when {
+        allOf {
+          environment name: 'DESPLEGAR', value: 'si'
+          environment name: 'REUSAR', value: 'no'
         }
       }
-    }
-
-    stage('Push') {
-      when { allOf { branch 'main'; environment name: 'CAMBIOS', value: 'si' } }
       steps {
         withCredentials([usernamePassword(credentialsId: 'dockerhub', usernameVariable: 'HUB_USER', passwordVariable: 'HUB_TOKEN')]) {
           sh '''
@@ -102,56 +190,112 @@ pipeline {
       }
     }
 
-    stage('Deploy Talcahuano') {
-      when { allOf { branch 'main'; environment name: 'CAMBIOS', value: 'si' } }
-      steps {
-        sshagent(credentials: ['ssh-deployer-93']) {
-          script {
-            def st = sh(returnStdout: true, script: 'ssh $SSH_OPTS deployer@$TAL_HOST status $APP').trim()
-            env.TAL_PREV = ''
-            for (String linea : st.split('\n')) {
-              if (linea.startsWith('IMAGE_TAG=')) { env.TAL_PREV = linea.substring(10).trim() }
+    stage('Talcahuano') {
+      when { environment name: 'DEPLOY_TAL', value: 'si' }
+      options { lock('deploy-front-ventas-talcahuano') }   // un despliegue a la vez en esta región
+      stages {
+        stage('Deploy Talcahuano') {
+          steps {
+            sshagent(credentials: ['ssh-deployer-93']) {
+              script {
+                def st = sh(returnStdout: true, script: 'ssh $SSH_OPTS deployer@$TAL_HOST status $APP').trim()
+                env.TAL_PREV = ''
+                for (String linea : st.split('\n')) {
+                  if (linea.startsWith('IMAGE_TAG=')) { env.TAL_PREV = linea.substring(10).trim() }
+                }
+                echo "Talcahuano: ${env.TAL_PREV ?: '(sin versión)'} → ${TAG}"
+              }
+              // deploy-compose.sh hace health check HTTP y, si falla, vuelve solo a la versión anterior
+              sh 'ssh $SSH_OPTS deployer@$TAL_HOST deploy $APP $TAG'
             }
-            echo "Talcahuano: ${env.TAL_PREV ?: '(sin versión)'} → ${TAG}"
           }
-          // deploy-compose.sh hace health check HTTP y, si falla, vuelve solo a la versión anterior
-          sh 'ssh $SSH_OPTS deployer@$TAL_HOST deploy $APP $TAG'
+        }
+        stage('Verificar Talcahuano') {
+          steps {
+            script {
+              def ok = false
+              def visto = ''
+              for (int i = 0; i < 12 && !ok; i++) {
+                visto = sh(returnStdout: true,
+                           script: 'curl -fsS --max-time 5 "$TAL_URL/assets/version.json?ts=$(date +%s)" || true').trim()
+                try {
+                  def v = readJSON(text: visto ?: '{}')
+                  ok = (v.version == env.VERSION && v.commit == env.COMMIT_ESPERADO)
+                } catch (ignored) { }
+                if (!ok) { sleep(time: 5, unit: 'SECONDS') }
+              }
+              if (!ok) {
+                echo "version.json esperado: ${VERSION} / ${COMMIT_ESPERADO} · recibido: ${visto}"
+                if (env.TAL_PREV && env.TAL_PREV != env.TAG) {
+                  sshagent(credentials: ['ssh-deployer-93']) {
+                    sh 'ssh $SSH_OPTS deployer@$TAL_HOST deploy $APP $TAL_PREV'
+                  }
+                  error("Verificación fallida en Talcahuano: se volvió a ${env.TAL_PREV}.")
+                }
+                error('Verificación fallida en Talcahuano y no había otra versión a la que volver.')
+              }
+              echo "Talcahuano sirve ${VERSION} (${COMMIT_ESPERADO})."
+            }
+          }
         }
       }
     }
 
-    stage('Verificar Talcahuano') {
-      when { allOf { branch 'main'; environment name: 'CAMBIOS', value: 'si' } }
-      steps {
-        script {
-          def ok = false
-          def visto = ''
-          for (int i = 0; i < 12 && !ok; i++) {
-            visto = sh(returnStdout: true,
-                       script: 'curl -fsS --max-time 5 "$TAL_URL/assets/version.json?ts=$(date +%s)" || true').trim()
-            try {
-              def v = readJSON(text: visto ?: '{}')
-              ok = (v.version == env.VERSION && v.commit == env.GIT_SHA)
-            } catch (ignored) { }
-            if (!ok) { sleep(time: 5, unit: 'SECONDS') }
-          }
-          if (!ok) {
-            echo "version.json esperado: ${VERSION} / ${GIT_SHA} · recibido: ${visto}"
-            if (env.TAL_PREV) {
-              sshagent(credentials: ['ssh-deployer-93']) {
-                sh 'ssh $SSH_OPTS deployer@$TAL_HOST deploy $APP $TAL_PREV'
+    stage('Laja') {
+      when { environment name: 'DEPLOY_LAJA', value: 'si' }
+      options { lock('deploy-front-ventas-laja') }
+      stages {
+        stage('Deploy Laja') {
+          steps {
+            withCredentials([file(credentialsId: 'kubeconfig-laja', variable: 'KUBECONFIG')]) {
+              script {
+                def rc = sh(returnStatus: true, script: '''
+                  kubectl -n "$LAJA_NS" set image "deployment/$LAJA_DEPLOY" "*=$IMAGE:$TAG"
+                  kubectl -n "$LAJA_NS" annotate "deployment/$LAJA_DEPLOY" --overwrite \
+                    kubernetes.io/change-cause="jenkins $JOB_NAME #$BUILD_NUMBER: $TAG"
+                  kubectl -n "$LAJA_NS" rollout status "deployment/$LAJA_DEPLOY" --timeout=180s
+                ''')
+                if (rc != 0) {
+                  sh 'kubectl -n "$LAJA_NS" rollout undo "deployment/$LAJA_DEPLOY" && kubectl -n "$LAJA_NS" rollout status "deployment/$LAJA_DEPLOY" --timeout=180s'
+                  error('El rollout en Laja no terminó: se hizo rollout undo a la versión anterior.')
+                }
               }
-              error("Verificación fallida en Talcahuano: se volvió a ${env.TAL_PREV}.")
             }
-            error('Verificación fallida en Talcahuano y no había versión anterior a la que volver.')
           }
-          echo "Talcahuano sirve ${VERSION} (${GIT_SHA})."
+        }
+        stage('Verificar Laja') {
+          steps {
+            withCredentials([file(credentialsId: 'kubeconfig-laja', variable: 'KUBECONFIG')]) {
+              script {
+                def visto = sh(returnStdout: true, script: '''
+                  kubectl -n "$LAJA_NS" exec "deployment/$LAJA_DEPLOY" -- wget -qO- http://127.0.0.1/assets/version.json || true
+                ''').trim()
+                def ok = false
+                try {
+                  def v = readJSON(text: visto ?: '{}')
+                  ok = (v.version == env.VERSION && v.commit == env.COMMIT_ESPERADO)
+                } catch (ignored) { }
+                if (!ok) {
+                  echo "version.json esperado: ${VERSION} / ${COMMIT_ESPERADO} · recibido: ${visto}"
+                  sh 'kubectl -n "$LAJA_NS" rollout undo "deployment/$LAJA_DEPLOY" && kubectl -n "$LAJA_NS" rollout status "deployment/$LAJA_DEPLOY" --timeout=180s'
+                  error('Verificación fallida en Laja: se hizo rollout undo a la versión anterior.')
+                }
+                echo "Laja sirve ${VERSION} (${COMMIT_ESPERADO})."
+              }
+            }
+          }
         }
       }
     }
 
     stage('Tag git') {
-      when { allOf { branch 'main'; environment name: 'CAMBIOS', value: 'si' } }
+      when {
+        allOf {
+          environment name: 'ES_RELEASE', value: 'si'
+          environment name: 'DESPLEGAR', value: 'si'
+          environment name: 'REUSAR', value: 'no'
+        }
+      }
       steps {
         // Opcional hasta que exista la credencial github-tags: si falta, el stage queda amarillo
         // y el despliegue (ya verificado) se considera exitoso.
@@ -176,14 +320,17 @@ pipeline {
     always {
       sh '''
         docker image rm "$LOCAL_IMAGE" 2>/dev/null || true
-        [ "$BRANCH_NAME" = main ] && docker image rm "$IMAGE:$TAG" 2>/dev/null || true
+        [ "$DESPLEGAR" = si ] && docker image rm "$IMAGE:$TAG" 2>/dev/null || true
       '''
       cleanWs(deleteDirs: true, notFailBuild: true)
     }
     success {
       script {
-        if (env.BRANCH_NAME == 'main' && env.CAMBIOS == 'si') {
-          currentBuild.description = "Desplegado ${TAG} en Talcahuano"
+        if (env.DESPLEGAR == 'si') {
+          def donde = []
+          if (env.DEPLOY_TAL == 'si') { donde.add('Talcahuano') }
+          if (env.DEPLOY_LAJA == 'si') { donde.add('Laja') }
+          currentBuild.description = "Desplegado ${TAG} (rama ${RAMA}) en ${donde.join(' y ')}"
         }
       }
     }

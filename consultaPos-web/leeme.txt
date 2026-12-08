@@ -13,6 +13,14 @@
 #  - Rama main: construye, publica en Docker Hub, despliega en Talcahuano (.93), verifica
 #    /assets/version.json y, si algo falla, vuelve sola a la versión anterior.
 #  - Jenkins revisa GitHub cada 2 minutos.
+#
+# Despliegue a pedido (elegir rama y región): job "consultaPos · desplegar front (rama y región)"
+#  → Build with Parameters → RAMA (lista de ramas de GitHub) y REGION:
+#      Talcahuano | Laja | Talcahuano y Laja | Ninguna (solo compilar)
+#  - main publica v<versión>; otras ramas publican v<versión>-<rama>.<commit> (ej. v1.54.0-feature-login.a1b2c3d)
+#  - Si esa imagen ya existe para el mismo código, no recompila: la reutiliza (redesplegar, llevar a otra región)
+#  - Laja todavía no tiene el front de ventas (faltan backends y BD allá): esa opción falla al inicio
+#    sin tocar nada, con el motivo.
 
 # 1. Subir versión (minor = nuevo despliegue, patch = corrección pequeña)
 npm version minor --no-git-tag-version
