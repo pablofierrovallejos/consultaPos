@@ -8,7 +8,7 @@
 //      - main: además publica v<versión> y la despliega en Talcahuano
 //
 //  * consultaPos-web-desplegar (manual, "Build with Parameters")
-//      - RAMA: rama a compilar · REGION: Talcahuano | Laja | Talcahuano y Laja | Ninguna (solo compilar)
+//      - RAMA: rama a compilar · REGION: Talcahuano | Laja | Ninguna (solo compilar); una región por ejecución
 //      - main publica v<versión>; otras ramas publican v<versión>-<rama>.<commit>
 //      - si la imagen ya existe para el mismo código, se reutiliza (redesplegar o llevar a otra región)
 //
@@ -50,8 +50,11 @@ pipeline {
             env.RAMA = rama
             checkout scmGit(branches: [[name: "refs/heads/${rama}"]], userRemoteConfigs: [[url: env.REPO_URL]])
             env.CAMBIOS = 'si'
-            env.DEPLOY_TAL  = ['Talcahuano', 'Talcahuano y Laja'].contains(params.REGION) ? 'si' : 'no'
-            env.DEPLOY_LAJA = ['Laja', 'Talcahuano y Laja'].contains(params.REGION) ? 'si' : 'no'
+            if (!['Talcahuano', 'Laja', 'Ninguna (solo compilar)'].contains(params.REGION)) {
+              error("Región inválida: '${params.REGION}'")
+            }
+            env.DEPLOY_TAL  = params.REGION == 'Talcahuano' ? 'si' : 'no'
+            env.DEPLOY_LAJA = params.REGION == 'Laja' ? 'si' : 'no'
           } else {
             // ---- Job multibranch: automático ----
             env.MANUAL = 'no'
@@ -80,8 +83,7 @@ pipeline {
           env.COMMIT_ESPERADO = env.GIT_SHA
           env.REUSAR = 'no'
 
-          def destino = env.DEPLOY_TAL == 'si' ? (env.DEPLOY_LAJA == 'si' ? 'Talcahuano+Laja' : 'Talcahuano')
-                                               : (env.DEPLOY_LAJA == 'si' ? 'Laja' : 'sin deploy')
+          def destino = env.DEPLOY_TAL == 'si' ? 'Talcahuano' : (env.DEPLOY_LAJA == 'si' ? 'Laja' : 'sin deploy')
           currentBuild.displayName = "#${BUILD_NUMBER} ${env.RAMA} ${env.TAG} → ${destino}"
           echo "Rama ${env.RAMA} · commit ${env.GIT_SHA} · versión ${env.VERSION} · imagen ${env.TAG} · destino: ${destino}"
         }
@@ -92,7 +94,7 @@ pipeline {
       when { environment name: 'DEPLOY_LAJA', value: 'si' }
       steps {
         script {
-          // Antes de compilar o tocar Talcahuano: que Laja tenga credencial y el Deployment del front
+          // Antes de compilar: que Laja tenga credencial y el Deployment del front
           def listo = false
           try {
             withCredentials([file(credentialsId: 'kubeconfig-laja', variable: 'KUBECONFIG')]) {
@@ -327,10 +329,7 @@ pipeline {
     success {
       script {
         if (env.DESPLEGAR == 'si') {
-          def donde = []
-          if (env.DEPLOY_TAL == 'si') { donde.add('Talcahuano') }
-          if (env.DEPLOY_LAJA == 'si') { donde.add('Laja') }
-          currentBuild.description = "Desplegado ${TAG} (rama ${RAMA}) en ${donde.join(' y ')}"
+          currentBuild.description = "Desplegado ${TAG} (rama ${RAMA}) en ${env.DEPLOY_TAL == 'si' ? 'Talcahuano' : 'Laja'}"
         }
       }
     }
