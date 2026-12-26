@@ -1,174 +1,171 @@
-<mat-toolbar color="primary">
-  <span>Bienvenido | </span>
-  <button  (click)="iraproductos()"> Productos </button>   |
-  <button  (click)="iraventas()"> Ventas </button> |
-  <button  (click)="iraenergia()"> Energía</button>  |
-  <button  (click)="iragastos()"> Gastos</button> |
-  <button  (click)="iraconciliacion()"> Conciliación</button>
-</mat-toolbar>
-
-<div class="container">
-  <div class="header-section">
-    <h1>Conciliación - Abonos Transbank</h1>
-    <div class="month-navigation">
-      <button class="btn-month" (click)="mesAnterior()">
-        <mat-icon>chevron_left</mat-icon>
-        Mes Anterior
-      </button>
-      <span class="current-month">{{ mesActualTexto }}</span>
-      <button class="btn-month" (click)="mesSiguiente()">
-        Mes Siguiente
-        <mat-icon>chevron_right</mat-icon>
-      </button>
+<div class="shell">
+  <app-topbar>
+    <div derecha class="topbar-right">
+      <button class="icon-btn" (click)="cargar()" title="Actualizar datos"><mat-icon>refresh</mat-icon></button>
     </div>
-  </div>
+  </app-topbar>
 
-  <!-- Resumen de totales superior -->
-  <div *ngIf="!error && abonosTransbank.length > 0" class="total-mensual total-superior">
-    <div class="total-item total-left">
-      <strong>Total Monto Venta del Mes:</strong>
-      <span class="monto-total">${{ formatearMonto(calcularTotalMontoVenta()) }}</span>
-    </div>
-    <div class="total-item total-center">
-      <strong>Total Abonos del Mes:</strong>
-      <span class="monto-total">${{ formatearMonto(calcularTotalMensual()) }}</span>
-    </div>
-    <div class="total-item total-right">
-      <strong>Total Cobro Transbank:</strong>
-      <span class="monto-total cobro-transbank">${{ formatearMonto(calcularTotalCobroTransbank()) }}</span>
-    </div>
-  </div>
+  <main class="content">
 
-  <!-- Mensaje de error -->
-  <div *ngIf="error" class="error-message">
-    <mat-icon>error</mat-icon>
-    <p>{{ error }}</p>
-    <button (click)="cargarAbonosTransbank()" class="btn-retry">Reintentar</button>
-  </div>
-
-  <!-- Gráfico de barras -->
-  <div *ngIf="!error && abonosTransbank.length > 0" class="chart-container">
-    <h2>Total de Abonos por Fecha</h2>
-    <ngx-charts-bar-vertical
-      [view]="[1200, 400]"
-      [results]="chartData"
-      [xAxis]="true"
-      [yAxis]="true"
-      [legend]="false"
-      [showXAxisLabel]="true"
-      [showYAxisLabel]="true"
-      [showDataLabel]="true"
-      xAxisLabel="Fecha"
-      yAxisLabel="Total Abonos ($)"
-      [gradient]="false"
-      [scheme]="colorScheme">
-    </ngx-charts-bar-vertical>
-  </div>
-
-  <!-- Tabla de abonos -->
-  <div *ngIf="!error && abonosTransbank.length > 0" class="table-container">
-    <table class="styled-table">
-      <thead>
-        <tr>
-          <th>ID</th>
-          <th>Fecha Abono</th>
-          <th>Monto Venta</th>
-          <th>Comisiones</th>
-          <th>IVA Comisiones</th>
-          <th>Devolución Comisiones</th>
-          <th>IVA Devolución</th>
-          <th>Monto Anulaciones</th>
-          <th>Monto Cobros</th>
-          <th>IVA Cobros</th>
-          <th>Total Abonos</th>
-          <th>Fecha Procesamiento</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr *ngFor="let abono of abonosTransbank">
-          <td>{{ abono.id }}</td>
-          <td>{{ abono.fechaAbono | date:'dd/MM/yyyy' }}</td>
-          <td class="monto">${{ formatearMonto(abono.montoVenta) }}</td>
-          <td>${{ formatearMonto(abono.comisiones) }}</td>
-          <td>${{ formatearMonto(abono.ivaComisiones) }}</td>
-          <td>${{ formatearMonto(abono.devolucionComisiones) }}</td>
-          <td>${{ formatearMonto(abono.ivaDevolucion) }}</td>
-          <td>${{ formatearMonto(abono.montoAnulaciones) }}</td>
-          <td>${{ formatearMonto(abono.montoCobros) }}</td>
-          <td>${{ formatearMonto(abono.ivaCobros) }}</td>
-          <td class="monto">${{ formatearMonto(abono.totalAbonos) }}</td>
-          <td>{{ abono.fechaProcesamiento | date:'dd/MM/yyyy HH:mm' }}</td>
-        </tr>
-      </tbody>
-      <tfoot>
-        <tr class="total-row">
-          <td colspan="2"><strong>TOTALES:</strong></td>
-          <td class="monto"><strong>${{ formatearMonto(calcularTotalColumna('montoVenta')) }}</strong></td>
-          <td><strong>${{ formatearMonto(calcularTotalColumna('comisiones')) }}</strong></td>
-          <td><strong>${{ formatearMonto(calcularTotalColumna('ivaComisiones')) }}</strong></td>
-          <td><strong>${{ formatearMonto(calcularTotalColumna('devolucionComisiones')) }}</strong></td>
-          <td><strong>${{ formatearMonto(calcularTotalColumna('ivaDevolucion')) }}</strong></td>
-          <td><strong>${{ formatearMonto(calcularTotalColumna('montoAnulaciones')) }}</strong></td>
-          <td><strong>${{ formatearMonto(calcularTotalColumna('montoCobros')) }}</strong></td>
-          <td><strong>${{ formatearMonto(calcularTotalColumna('ivaCobros')) }}</strong></td>
-          <td class="monto"><strong>${{ formatearMonto(calcularTotalColumna('totalAbonos')) }}</strong></td>
-          <td></td>
-        </tr>
-      </tfoot>
-    </table>
-    
-    <!-- Sumatoria mensual -->
-    <div class="total-mensual">
-      <div class="total-item total-left">
-        <strong>Total Monto Venta del Mes:</strong>
-        <span class="monto-total">${{ formatearMonto(calcularTotalMontoVenta()) }}</span>
+    <!-- Encabezado y selector de mes -->
+    <section class="page-head">
+      <div>
+        <h1>Conciliación</h1>
+        <p class="muted">
+          Abonos Transbank · {{ nombreMes }}
+          <span *ngIf="ultimaExtraccion"> · Última extracción {{ ultimaExtraccion }}</span>
+        </p>
       </div>
-      <div class="total-item total-center">
-        <strong>Total Abonos del Mes:</strong>
-        <span class="monto-total">${{ formatearMonto(calcularTotalMensual()) }}</span>
+      <div class="period">
+        <button class="icon-btn" (click)="cambiarMes(-1)" title="Mes anterior"><mat-icon>chevron_left</mat-icon></button>
+        <span class="period-label"><mat-icon>calendar_month</mat-icon>{{ nombreMes }}</span>
+        <button class="icon-btn" (click)="cambiarMes(1)" [disabled]="esMesActual" title="Mes siguiente"><mat-icon>chevron_right</mat-icon></button>
+        <button class="btn btn-soft" (click)="irHoy()" [disabled]="esMesActual"><mat-icon>today</mat-icon>Hoy</button>
       </div>
-      <div class="total-item total-right">
-        <strong>Total Cobro Transbank:</strong>
-        <span class="monto-total cobro-transbank">${{ formatearMonto(calcularTotalCobroTransbank()) }}</span>
-      </div>
-    </div>
-  </div>
+    </section>
 
-  <!-- Gráfico de torta -->
-  <div *ngIf="!error && abonosTransbank.length > 0" class="chart-container">
-    <h2>Distribución: Ventas vs Cobros Transbank</h2>
-    <div class="pie-chart-wrapper">
-      <div class="pie-percentages">
-        <div class="percentage-overlay">
-          <div class="percent-item percent-top">{{ pieChartData[1]?.extra }}%</div>
-          <div class="percent-item percent-bottom">{{ pieChartData[0]?.extra }}%</div>
+    <!-- Error -->
+    <div class="alert alert-error" *ngIf="error">
+      <mat-icon>error_outline</mat-icon><span>{{ error }}</span>
+      <button class="btn btn-ghost btn-reintentar" (click)="cargar()"><mat-icon>refresh</mat-icon>Reintentar</button>
+    </div>
+
+    <!-- Días cuyo abono no cuadra -->
+    <div class="alert alert-warn" *ngIf="!error && diasQueNoCuadran.length">
+      <mat-icon>rule</mat-icon>
+      <span>
+        <b>{{ diasQueNoCuadran.length }} {{ diasQueNoCuadran.length === 1 ? 'día no cuadra' : 'días no cuadran' }}</b>
+        (venta − costo − anulaciones ≠ abono):
+        <ng-container *ngFor="let a of diasQueNoCuadran; let ultimo = last">{{ fecha(a.fechaAbono) }} ({{ monto(diferencia(a)) }}){{ ultimo ? '' : ', ' }}</ng-container>.
+        Conviene revisarlo en el portal de Transbank.
+      </span>
+    </div>
+
+    <!-- Resumen del mes -->
+    <section class="kpis" *ngIf="!error">
+      <article class="kpi">
+        <div class="kpi-icon blue"><mat-icon>credit_card</mat-icon></div>
+        <span class="kpi-label">Ventas con tarjeta</span>
+        <strong class="kpi-value" *ngIf="!cargando; else cargandoKpi">{{ monto(total('montoVenta')) }}</strong>
+        <span class="kpi-sub" *ngIf="!cargando">según Transbank</span>
+      </article>
+      <article class="kpi">
+        <div class="kpi-icon green"><mat-icon>account_balance</mat-icon></div>
+        <span class="kpi-label">Total abonado</span>
+        <strong class="kpi-value t-green" *ngIf="!cargando; else cargandoKpi">{{ monto(total('totalAbonos')) }}</strong>
+        <span class="kpi-sub" *ngIf="!cargando">depositado en la cuenta</span>
+      </article>
+      <article class="kpi">
+        <div class="kpi-icon amber"><mat-icon>percent</mat-icon></div>
+        <span class="kpi-label">Costo Transbank</span>
+        <strong class="kpi-value" *ngIf="!cargando; else cargandoKpi">{{ monto(costoTransbank) }}</strong>
+        <span class="kpi-sub" *ngIf="!cargando">{{ pct(tasaEfectiva, 2) }}% de lo vendido · comisiones, cobros e IVA</span>
+      </article>
+      <article class="kpi">
+        <div class="kpi-icon"><mat-icon>event_available</mat-icon></div>
+        <span class="kpi-label">Días con abono</span>
+        <strong class="kpi-value" *ngIf="!cargando; else cargandoKpi">{{ abonos.length }}</strong>
+        <span class="kpi-sub" *ngIf="!cargando && ultimoAbono">último: {{ fecha(ultimoAbono.fechaAbono) }}</span>
+      </article>
+    </section>
+    <ng-template #cargandoKpi><span class="kpi-cargando"><span class="spinner dark"></span></span></ng-template>
+
+    <!-- Gráficos -->
+    <section class="graficos" *ngIf="!error && abonos.length">
+      <article class="panel">
+        <div class="panel-head">
+          <h2><mat-icon>bar_chart</mat-icon>Abonos por día · {{ nombreMes }}</h2>
         </div>
-      </div>
-      <ngx-charts-pie-chart
-      [view]="[600, 400]"
-      [results]="pieChartData"
-      [legend]="true"
-      [legendPosition]="legendPosition"
-      [labels]="false"
-      [doughnut]="false"
-      [arcWidth]="0.25"
-      [scheme]="pieColorScheme"
-      [gradient]="true"
-      [tooltipDisabled]="false">
-      <ng-template #tooltipTemplate let-model="model">
-        <div style="padding: 10px; background: rgba(0,0,0,0.8); color: white; border-radius: 4px;">
-          <strong>{{ model.name }}</strong><br/>
-          ${{ formatearMonto(model.value) }}<br/>
-          {{ model.extra }}%
+        <div class="panel-body">
+          <div class="chart-box">
+            <ngx-charts-bar-vertical
+              [scheme]="esquemaDias" [results]="datosDias"
+              [xAxis]="true" [yAxis]="true" [legend]="false"
+              [showDataLabel]="true" [dataLabelFormatting]="fmtBarra"
+              [roundEdges]="true" [barPadding]="pantallaAngosta ? 4 : 10"
+              [yAxisTickFormatting]="fmtEje">
+              <ng-template #tooltipTemplate let-model="model">
+                <ng-container *ngIf="abonoDeEtiqueta(model.name) as a">
+                  <span class="tooltip-label">Abono del {{ fecha(a.fechaAbono) }}</span>
+                  <span class="tooltip-val">{{ monto(a.totalAbonos) }}</span>
+                  <span class="tooltip-label">Venta {{ monto(a.montoVenta) }} − costo {{ monto(costoDe(a)) }}</span>
+                </ng-container>
+              </ng-template>
+            </ngx-charts-bar-vertical>
+          </div>
         </div>
-      </ng-template>
-    </ngx-charts-pie-chart>
-    </div>
-  </div>
+      </article>
 
-  <!-- Mensaje cuando no hay datos -->
-  <div *ngIf="!error && abonosTransbank.length === 0" class="no-data">
-    <mat-icon>info</mat-icon>
-    <p>No hay abonos de Transbank registrados</p>
-  </div>
+      <article class="panel">
+        <div class="panel-head">
+          <h2><mat-icon>donut_large</mat-icon>De lo vendido con tarjeta</h2>
+        </div>
+        <div class="panel-body">
+          <div class="chart-box torta">
+            <!-- animations=false: con animación, ngx-charts ignora valueFormatting en la leyenda -->
+            <ngx-charts-advanced-pie-chart
+              [scheme]="esquemaDistribucion" [results]="datosDistribucion" [label]="diasQueNoCuadran.length ? 'Abonado + costo' : 'Ventas con tarjeta'"
+              [animations]="false" [valueFormatting]="fmtMonto" [percentageFormatting]="fmtPorcentaje">
+            </ngx-charts-advanced-pie-chart>
+          </div>
+          <p class="nota muted">
+            De cada <b>$100</b> vendidos con tarjeta, Transbank abonó
+            <b>${{ pct(100 - tasaEfectiva, 1) }}</b> y cobró <b>${{ pct(tasaEfectiva, 1) }}</b>.
+          </p>
+        </div>
+      </article>
+    </section>
+
+    <!-- Tabla de abonos -->
+    <section class="panel" *ngIf="!error">
+      <div class="panel-head">
+        <h2><mat-icon>receipt_long</mat-icon>Abonos de {{ nombreMes }}</h2>
+        <span class="muted small">{{ abonos.length }} {{ abonos.length === 1 ? 'día' : 'días' }}</span>
+      </div>
+      <div class="table-wrap">
+        <table class="table" *ngIf="abonos.length">
+          <thead>
+            <tr>
+              <th class="num">ID</th>
+              <th>Fecha abono</th>
+              <th *ngFor="let c of columnas" class="num" [class.vacia]="!columnaConDatos(c.campo)">{{ c.titulo }}</th>
+              <th>Procesado</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let a of abonos; trackBy: trackAbono" [class.fila-alerta]="diferencia(a)">
+              <td class="num muted">{{ a.id }}</td>
+              <td class="nowrap">
+                {{ fecha(a.fechaAbono) }}
+                <mat-icon class="no-cuadra" *ngIf="diferencia(a)" [title]="'No cuadra: venta − costo − anulaciones difiere del abono en ' + monto(diferencia(a))">rule</mat-icon>
+              </td>
+              <td *ngFor="let c of columnas" class="num" [class.strong]="c.fuerte" [class.cero]="!a[c.campo]" [class.vacia]="!columnaConDatos(c.campo)">
+                {{ monto(a[c.campo]) }}
+              </td>
+              <td class="nowrap muted">{{ fechaHora(a.fechaProcesamiento) }}</td>
+            </tr>
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colspan="2"><b>Totales</b></td>
+              <td *ngFor="let c of columnas" class="num strong" [class.vacia]="!columnaConDatos(c.campo)">{{ monto(total(c.campo)) }}</td>
+              <td></td>
+            </tr>
+          </tfoot>
+        </table>
+        <div class="empty" *ngIf="!abonos.length && !cargando">
+          <mat-icon>account_balance</mat-icon>
+          <p>No hay abonos registrados en {{ nombreMes }}.</p>
+          <p class="small">Los abonos los carga automáticamente la extracción de Transbank (09:00 y 20:30).</p>
+        </div>
+        <div class="empty" *ngIf="cargando && !abonos.length"><span class="spinner dark"></span><p>Cargando abonos…</p></div>
+      </div>
+      <div class="table-foot" *ngIf="abonos.length">
+        <span>Las columnas sin movimiento en el mes se muestran atenuadas.</span>
+        <span class="total-pie">Total abonado <b>{{ monto(total('totalAbonos')) }}</b></span>
+      </div>
+    </section>
+  </main>
+
+  <app-footer></app-footer>
 </div>
