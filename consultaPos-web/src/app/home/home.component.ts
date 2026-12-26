@@ -14,7 +14,18 @@ import { catchError, map } from 'rxjs/operators';
 
 type FiltroPago = 'TODOS' | 'EFECTIVO' | 'TARJETA' | 'TRANSFERENCIA';
 type FiltroBoleta = 'TODAS' | 'EMITIDAS' | 'PENDIENTES';
-type TabGrafico = 'dia' | 'anual' | 'productos' | 'distribucion' | 'producto-dia';
+type TabGrafico = 'dia' | 'anual' | 'anios' | 'productos' | 'distribucion' | 'producto-dia';
+
+/** Fila del análisis por año */
+interface FilaAnio {
+  anio: number;
+  total: number;
+  mesesConVentas: number;      // meses cerrados con ventas
+  promedioMensual: number;     // total de meses cerrados con ventas / mesesConVentas
+  enCurso: boolean;
+  variacion: number | null;    // vs año anterior, solo meses con ventas en ambos años
+  periodoVariacion: string;    // 'sep–nov', '4 meses comparables', ''
+}
 
 /** Fila del análisis por mes: total del año elegido y del anterior (null = no se pudo cargar) */
 interface FilaMes {
@@ -63,6 +74,7 @@ export class HomeComponent {
   readonly tabsGrafico: { id: TabGrafico; icono: string; texto: string }[] = [
     { id: 'dia', icono: 'bar_chart', texto: 'Ventas por día' },
     { id: 'anual', icono: 'calendar_view_month', texto: 'Ventas por mes' },
+    { id: 'anios', icono: 'leaderboard', texto: 'Ventas por año' },
     { id: 'productos', icono: 'inventory_2', texto: 'Productos del mes' },
     { id: 'distribucion', icono: 'donut_large', texto: 'Distribución' },
     { id: 'producto-dia', icono: 'query_stats', texto: 'Producto día a día' }
@@ -195,8 +207,8 @@ export class HomeComponent {
 
   // ---- Análisis por mes: 12 meses del año elegido, opcionalmente contra el año anterior ----
   private static readonly MESES_GRAFICO = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-  readonly COLOR_ANIO_ANTERIOR = '#94a3b8';
-  readonly COLOR_ANIO_ACTUAL = '#4f46e5';
+  readonly COLOR_ANIO_ANTERIOR = '#38bdf8';   // celeste: año anterior
+  readonly COLOR_ANIO_ACTUAL = '#1d4ed8';     // azul intenso: año elegido
   anioAnalisis = new Date().getFullYear();
   compararAnioAnterior = true;
   cargandoAnual = false;
@@ -210,6 +222,20 @@ export class HomeComponent {
   coloresAnualComparado: { name: string; value: string }[] = [];
   /** Totales mensuales ya cargados por año (los años cerrados no cambian; el año en curso se recarga) */
   private cacheTotalesAnio = new Map<number, (number | null)[]>();
+  /** Los años cerrados además se guardan en una cookie por año (sobreviven a recargar la página) */
+  private static readonly COOKIE_TOTALES_ANIO = 'cpos_ventas_anio_';
+  private static readonly COOKIE_TOTALES_VERSION = 'v1';
+
+  // ---- Análisis por año: un total por año con ventas, comparado contra los demás ----
+  private static readonly ANIOS_MAXIMOS = 10;   // tope de la búsqueda hacia atrás
+  private static readonly AZULES_ANIOS = ['#bae6fd', '#7dd3fc', '#38bdf8', '#0ea5e9', '#0369a1', '#1d4ed8'];
+  cargandoAnios = false;
+  errorAnios = '';
+  filasAnio: FilaAnio[] = [];
+  datosAnios: any[] = [];
+  datosAniosPromedio: any[] = [];
+  vistaAnios: 'total' | 'promedio' = 'total';
+  coloresAnios: { name: string; value: string }[] = [];
 
   constructor(private api: ApiService, private router: Router) {
     // Verificar autenticación al cargar
@@ -225,6 +251,7 @@ export class HomeComponent {
   }
 
   ngOnDestroy(): void {
+    document.body.style.overflow = '';
     this.desconectarWebSocket();
   }
 
@@ -548,7 +575,10 @@ export class HomeComponent {
     return this.diaEnCurso !== null && Number(String(nombre).trim().split(' ').pop()) === this.diaEnCurso;
   }
 
-  /** Promedio de los días con ventas, sin el día en curso (los días en 0 no bajan el promedio) */
+  /**
+   * Promedio de los días con ventas, sin el día en curso: su total todavía crece y bajaría el
+   * promedio durante el día. Hoy sí se colorea, comparado contra este promedio (los días en 0 no cuentan).
+   */
   promedioPositivo(data: any[]): number {
     const valores = (data || []).filter((d: any) => !this.esDiaEnCurso(d.name))
       .map((d: any) => Number(d.value) || 0).filter(v => v > 0);
@@ -567,20 +597,18 @@ export class HomeComponent {
     return '#' + rgb.map(c => c.toString(16).padStart(2, '0')).join('');
   }
 
+  /** Todas las barras, incluida la de hoy (con lo vendido hasta el momento de la consulta) */
   coloresPorRendimiento(data: any[], promedio: number): { name: string; value: string }[] {
-    return (data || []).map((d: any) => ({
-      name: d.name,
-      value: this.esDiaEnCurso(d.name) ? HomeComponent.COLOR_EN_CURSO : this.colorRendimiento(Number(d.value) || 0, promedio)
-    }));
+    return (data || []).map((d: any) => ({ name: d.name, value: this.colorRendimiento(Number(d.value) || 0, promedio) }));
   }
 
   /** Texto del tooltip: "+23% sobre el promedio" / "-15% bajo el promedio" */
   textoVsPromedio(valor: any, promedio: number, nombre?: string): string {
-    if (nombre && this.esDiaEnCurso(nombre)) { return 'Hoy · día en curso'; }
-    if (!promedio) { return ''; }
+    const hoy = nombre && this.esDiaEnCurso(nombre) ? ' (hoy)' : '';
+    if (!promedio) { return hoy ? 'Hoy · día en curso' : ''; }
     const pct = Math.round((Number(valor) / promedio - 1) * 100);
-    if (pct === 0) { return 'En el promedio'; }
-    return pct > 0 ? `+${pct}% sobre el promedio` : `${pct}% bajo el promedio`;
+    if (pct === 0) { return 'En el promedio' + hoy; }
+    return (pct > 0 ? `+${pct}% sobre el promedio` : `${pct}% bajo el promedio`) + hoy;
   }
 
   getProductos(){
@@ -706,6 +734,15 @@ export class HomeComponent {
   /** Montos: punto como separador de miles, sin decimales */
   readonly fmtMonto = (valor: any): string => this.formatearMonto(Number(valor) || 0);
 
+  /** Etiquetas abreviadas para barras angostas (24 barras): "951 mil", "1,04 M"; el monto exacto va en el tooltip */
+  readonly fmtMontoCorto = (valor: any): string => {
+    const v = Math.round(Number(valor) || 0);
+    if (!v) { return ''; }
+    if (v >= 999_500) { return (v / 1_000_000).toFixed(2).replace('.', ',').replace(/,?0+$/, '') + ' M'; }
+    if (v >= 1_000) { return Math.round(v / 1_000) + ' mil'; }
+    return String(v);
+  };
+
   /** Etiquetas de barras: sin "0" sobre meses sin ventas */
   readonly fmtMontoSinCero = (valor: any): string => (Number(valor) ? this.fmtMonto(valor) : '');
 
@@ -802,8 +839,22 @@ export class HomeComponent {
     this.router.navigate(['/productos']);
   }
 
-  iraventas(){
-    this.router.navigate(['/ingresoventa']);
+  // ---- Nueva venta: formulario flotante sobre el home (antes navegaba a /ingresoventa) ----
+  mostrarIngresoVenta = false;
+
+  iraventas(): void {
+    this.mostrarIngresoVenta = true;
+    document.body.style.overflow = 'hidden';   // el fondo no se desplaza bajo el panel
+  }
+
+  cerrarIngresoVenta(): void {
+    this.mostrarIngresoVenta = false;
+    document.body.style.overflow = '';
+  }
+
+  /** Se guardó una venta desde el panel: actualizar totales, gráficos y la tabla del día */
+  onVentaGuardada(): void {
+    this.refrescar();
   }
 
   iraenergia(){
@@ -1526,12 +1577,15 @@ export class HomeComponent {
     this.getVentasEstadistica();
     this.getVentasDia();
     this.getVentasEstadisticaProductos();
+    // Actualizar ignora la caché (y reescribe las cookies): una venta de un año cerrado puede editarse
     if (this.tabGrafico === 'anual') { this.cargarAnalisisAnual(true); }
+    if (this.tabGrafico === 'anios') { this.cargarAnalisisAnios(true); }
   }
 
   seleccionarTab(tab: TabGrafico): void {
     this.tabGrafico = tab;
     if (tab === 'anual' && !this.filasMes.length) { this.cargarAnalisisAnual(); }
+    if (tab === 'anios' && !this.filasAnio.length) { this.cargarAnalisisAnios(); }
   }
 
   // ---------- Análisis por mes ----------
@@ -1547,8 +1601,14 @@ export class HomeComponent {
 
   /** Total de cada mes de un año, sumando los días que entrega cons-estadis-mensual (12 consultas en paralelo) */
   private totalesDelAnio(anio: number, forzar = false): Observable<(number | null)[]> {
-    const enCache = this.cacheTotalesAnio.get(anio);
-    if (enCache && !forzar && anio < this.anioHoy) { return of(enCache); }
+    const cerrado = anio < this.anioHoy;
+    if (cerrado && !forzar) {
+      const enCache = this.cacheTotalesAnio.get(anio) || this.leerTotalesCookie(anio);
+      if (enCache) {
+        this.cacheTotalesAnio.set(anio, enCache);
+        return of(enCache);
+      }
+    }
     const meses = Array.from({ length: 12 }, (_, m) => {
       const fecha = `${anio}-${String(m + 1).padStart(2, '0')}-01`;
       if (new Date(anio, m, 1) > new Date()) { return of(0); }   // meses futuros: sin consultar
@@ -1558,9 +1618,113 @@ export class HomeComponent {
       );
     });
     return forkJoin(meses).pipe(map(totales => {
-      if (!totales.includes(null)) { this.cacheTotalesAnio.set(anio, totales); }
+      if (!totales.includes(null)) {
+        this.cacheTotalesAnio.set(anio, totales);
+        if (cerrado) { this.guardarTotalesCookie(anio, totales as number[]); }
+      }
       return totales;
     }));
+  }
+
+  /** Cookie de un año cerrado: "v1|t1_t2_..._t12" (pesos enteros, ~100 bytes) */
+  private guardarTotalesCookie(anio: number, totales: number[]): void {
+    const valor = `${HomeComponent.COOKIE_TOTALES_VERSION}|${totales.map(t => Math.round(t)).join('_')}`;
+    this.setCookie(HomeComponent.COOKIE_TOTALES_ANIO + anio, valor, 365);
+  }
+
+  private leerTotalesCookie(anio: number): number[] | null {
+    const valor = this.getCookie(HomeComponent.COOKIE_TOTALES_ANIO + anio);
+    const [version, datos] = (valor || '').split('|');
+    if (version !== HomeComponent.COOKIE_TOTALES_VERSION || !datos) { return null; }
+    const totales = datos.split('_').map(Number);
+    return totales.length === 12 && totales.every(t => Number.isFinite(t) && t >= 0) ? totales : null;
+  }
+
+  // ---------- Análisis por año ----------
+
+  /**
+   * Carga años desde el actual hacia atrás hasta encontrar uno sin ventas (o el tope).
+   * Los años cerrados salen de la caché/cookies; solo el año en curso se consulta siempre.
+   */
+  cargarAnalisisAnios(forzar = false): void {
+    this.cargandoAnios = true;
+    this.errorAnios = '';
+    const totales = new Map<number, (number | null)[]>();
+    const siguiente = (anio: number) => {
+      this.totalesDelAnio(anio, forzar).subscribe(t => {
+        const conVentas = t.some(v => (v || 0) > 0);
+        if (conVentas || anio === this.anioHoy) { totales.set(anio, t); }
+        if ((conVentas || anio === this.anioHoy) && this.anioHoy - anio < HomeComponent.ANIOS_MAXIMOS - 1) {
+          siguiente(anio - 1);
+        } else {
+          this.armarAnalisisAnios(totales);
+        }
+      });
+    };
+    siguiente(this.anioHoy);
+  }
+
+  private armarAnalisisAnios(totales: Map<number, (number | null)[]>): void {
+    const hoy = new Date();
+    const anios = [...totales.keys()].sort((a, b) => a - b);
+    const fallidos = anios.reduce((n, a) => n + (totales.get(a) || []).filter(v => v === null).length, 0);
+    this.errorAnios = fallidos ? `No se pudieron cargar ${fallidos} meses; se cuentan como vacíos.` : '';
+    this.filasAnio = anios.map(anio => {
+      const t = (totales.get(anio) || []).map(v => v || 0);
+      const enCurso = anio === hoy.getFullYear();
+      const cerrados = t.filter((v, m) => !(enCurso && m >= hoy.getMonth()));   // el mes en curso no promedia
+      const conVentas = cerrados.filter(v => v > 0);
+      const ant = totales.get(anio - 1)?.map(v => v || 0);
+      let variacion: number | null = null, periodoVariacion = '';
+      if (ant) {
+        const meses = t.map((_, m) => m).filter(m => !(enCurso && m >= hoy.getMonth()) && t[m] > 0 && ant[m] > 0);
+        const sumA = meses.reduce((s, m) => s + t[m], 0), sumB = meses.reduce((s, m) => s + ant[m], 0);
+        if (sumB) {
+          variacion = Math.round(((sumA - sumB) / sumB) * 100);
+          periodoVariacion = this.nombrarPeriodo(meses);
+        }
+      }
+      return {
+        anio, total: t.reduce((s, v) => s + v, 0), mesesConVentas: conVentas.length,
+        promedioMensual: conVentas.length ? conVentas.reduce((s, v) => s + v, 0) / conVentas.length : 0,
+        enCurso, variacion, periodoVariacion
+      };
+    });
+    const azules = HomeComponent.AZULES_ANIOS;
+    this.datosAnios = this.filasAnio.map(f => ({ name: String(f.anio), value: f.total }));
+    this.datosAniosPromedio = this.filasAnio.map(f => ({ name: String(f.anio), value: Math.round(f.promedioMensual) }));
+    this.coloresAnios = this.filasAnio.map((f, i) => ({
+      name: String(f.anio),
+      value: azules[Math.max(0, azules.length - (this.filasAnio.length - i))]   // el más reciente, el más intenso
+    }));
+    this.cargandoAnios = false;
+  }
+
+  /** "sep–nov", "ene", "año completo" o "5 meses comparables" */
+  private nombrarPeriodo(meses: number[]): string {
+    if (!meses.length) { return ''; }
+    if (meses.length === 12) { return 'año completo'; }
+    const nombre = (m: number) => HomeComponent.MESES_CORTOS[m];
+    if (meses.length === 1) { return nombre(meses[0]); }
+    const contiguos = meses[meses.length - 1] - meses[0] === meses.length - 1;
+    return contiguos ? `${nombre(meses[0])}–${nombre(meses[meses.length - 1])}` : `${meses.length} meses comparables`;
+  }
+
+  filaAnio(nombre: string): FilaAnio | undefined {
+    return this.filasAnio.find(f => String(f.anio) === String(nombre));
+  }
+
+  textoVariacionAnio(f: FilaAnio | undefined): string {
+    if (!f || f.variacion === null) { return ''; }
+    return `${f.variacion > 0 ? '+' : ''}${f.variacion}% vs ${f.anio - 1} (${f.periodoVariacion})`;
+  }
+
+  get mejorAnio(): FilaAnio | null {
+    return this.filasAnio.reduce((m: FilaAnio | null, f) => (!m || f.total > m.total ? f : m), null);
+  }
+
+  get anioActualFila(): FilaAnio | undefined {
+    return this.filasAnio.find(f => f.enCurso);
   }
 
   cargarAnalisisAnual(forzar = false): void {
@@ -1592,13 +1756,14 @@ export class HomeComponent {
       { name: anterior, value: this.COLOR_ANIO_ANTERIOR },
       { name: actual, value: this.COLOR_ANIO_ACTUAL }
     ];
-    // Sin comparar: cada mes coloreado según el promedio de los meses cerrados con ventas
+    // Sin comparar: cada mes (incluido el en curso, con lo vendido hasta ahora) coloreado contra el
+    // promedio de los meses CERRADOS con ventas: el mes en curso no entra al promedio porque aún crece
     const cerrados = this.filasMes.filter(f => !f.enCurso).map(f => ({ name: f.nombre, value: f.actual || 0 }));
     const promedio = this.promedioPositivo(cerrados);
     this.promedioMesAnual = promedio;
     this.coloresAnual = this.filasMes.map(f => ({
       name: f.nombre,
-      value: f.enCurso ? HomeComponent.COLOR_EN_CURSO : this.colorRendimiento(f.actual || 0, promedio)
+      value: this.colorRendimiento(f.actual || 0, promedio)
     }));
   }
 
@@ -1607,6 +1772,14 @@ export class HomeComponent {
   variacionMes(f: FilaMes): number | null {
     if (!f.anterior || f.actual === null) { return null; }
     return Math.round(((f.actual - f.anterior) / f.anterior) * 100);
+  }
+
+  /** Tooltip del gráfico sin comparar: relación con el promedio de los meses cerrados */
+  textoMesVsPromedio(nombreMes: string, valor: any): string {
+    if (!Number(valor)) { return ''; }
+    const enCurso = this.filasMes.find(x => x.nombre === nombreMes)?.enCurso;
+    const txt = this.textoVsPromedio(valor, this.promedioMesAnual);
+    return txt && enCurso ? `${txt} (mes en curso)` : txt;
   }
 
   variacionPorNombre(nombreMes: string): string {

@@ -52,26 +52,9 @@
 <!-- ================= PANEL (autenticado) ================= -->
 <div *ngIf="isAuthenticated" class="shell">
 
-  <header class="topbar">
-    <div class="brand">
-      <div class="brand-mark sm"><mat-icon>storefront</mat-icon></div>
-      <div>
-        <strong>ConsultaPos</strong>
-        <small>Panel de ventas</small>
-      </div>
-    </div>
-
-    <nav class="nav">
-      <button class="nav-link active"><mat-icon>dashboard</mat-icon><span>Inicio</span></button>
-      <button class="nav-link" (click)="iraproductos()"><mat-icon>inventory_2</mat-icon><span>Productos</span></button>
-      <button class="nav-link" (click)="iraventas()"><mat-icon>point_of_sale</mat-icon><span>Ventas</span></button>
-      <button class="nav-link" (click)="iraenergia()"><mat-icon>bolt</mat-icon><span>Energía</span></button>
-      <!-- <button class="nav-link" (click)="iraclientes()"><mat-icon>group</mat-icon><span>Clientes</span></button> -->
-      <button class="nav-link" (click)="iragastos()"><mat-icon>account_balance_wallet</mat-icon><span>Gastos</span></button>
-      <button class="nav-link" (click)="iraconciliacion()"><mat-icon>fact_check</mat-icon><span>Conciliación</span></button>
-    </nav>
-
-    <div class="topbar-right">
+  <!-- Menú superior compartido (shared/topbar): "Ventas" abre el panel flotante de nueva venta -->
+  <app-topbar (nuevaVenta)="iraventas()">
+    <div derecha class="topbar-right">
       <span class="chip chip-sound" *ngIf="showAudioHint" title="Haga clic en cualquier parte para activar el sonido de las notificaciones">
         <mat-icon>volume_off</mat-icon><span>Clic para activar sonido</span>
       </span>
@@ -82,7 +65,7 @@
       <button class="icon-btn" (click)="refrescar()" title="Actualizar datos"><mat-icon>refresh</mat-icon></button>
       <button class="icon-btn danger" (click)="logout()" title="Cerrar sesión"><mat-icon>logout</mat-icon></button>
     </div>
-  </header>
+  </app-topbar>
 
   <main class="content">
 
@@ -217,6 +200,7 @@
                 <ng-template #tooltipTemplate let-model="model">
                   <span class="tooltip-label">{{ model.name }} {{ anioAnalisis }}</span>
                   <span class="tooltip-val">{{ fmtMonto(model.value) }}</span>
+                  <span class="tooltip-label">{{ textoMesVsPromedio(model.name, model.value) }}</span>
                   <span class="tooltip-label">{{ variacionPorNombre(model.name) }}</span>
                 </ng-template>
               </ngx-charts-bar-vertical>
@@ -225,8 +209,7 @@
               <span>Bajo el promedio</span>
               <i class="escala-barra"></i>
               <span>Sobre el promedio</span>
-              <span class="escala-hoy" *ngIf="anioAnalisis === anioHoy"><i></i>Mes en curso (no se compara)</span>
-              <span class="escala-prom">Promedio por mes cerrado con ventas: <b>${{ formatearMonto(promedioMesAnual) }}</b></span>
+              <span class="escala-prom">Promedio por mes cerrado con ventas<span *ngIf="anioAnalisis === anioHoy"> (sin contar el mes en curso)</span>: <b>${{ formatearMonto(promedioMesAnual) }}</b></span>
             </div>
 
             <div class="chart-box" *ngIf="compararAnioAnterior">
@@ -235,6 +218,7 @@
                 [xAxis]="true" [yAxis]="true" [legend]="false"
                 [showXAxisLabel]="false" [showYAxisLabel]="true" [yAxisLabel]="yAxisLabel"
                 [roundEdges]="false" [barPadding]="2" [groupPadding]="10"
+                [showDataLabel]="true" [dataLabelFormatting]="fmtMontoCorto"
                 [yAxisTickFormatting]="fmtEje">
                 <ng-template #tooltipTemplate let-model="model">
                   <span class="tooltip-label">{{ model.series }} {{ model.name }}</span>
@@ -269,6 +253,96 @@
                 </tbody>
               </table>
             </div>
+          </ng-container>
+        </div>
+
+        <!-- Ventas por año: un total por año con ventas, comparados entre sí -->
+        <div *ngIf="tabGrafico === 'anios'" class="anual">
+          <div class="alert alert-warn" *ngIf="errorAnios"><mat-icon>warning</mat-icon>{{ errorAnios }}</div>
+          <div class="cargando-anios" *ngIf="cargandoAnios && !filasAnio.length"><span class="spinner dark"></span>Cargando años…</div>
+
+          <ng-container *ngIf="filasAnio.length">
+            <div class="toolbar anual-toolbar">
+              <div class="vista-anios" role="radiogroup" aria-label="Qué comparar">
+                <button type="button" role="radio" [attr.aria-checked]="vistaAnios === 'total'" [class.activo]="vistaAnios === 'total'" (click)="vistaAnios = 'total'">
+                  <mat-icon>functions</mat-icon>Total del año
+                </button>
+                <button type="button" role="radio" [attr.aria-checked]="vistaAnios === 'promedio'" [class.activo]="vistaAnios === 'promedio'" (click)="vistaAnios = 'promedio'">
+                  <mat-icon>equalizer</mat-icon>Promedio por mes
+                </button>
+              </div>
+              <span class="spinner dark" *ngIf="cargandoAnios" title="Cargando"></span>
+            </div>
+
+            <div class="anual-kpis">
+              <div class="stat" *ngIf="anioActualFila as a">
+                <span>Total {{ a.anio }} (en curso)</span>
+                <strong>${{ formatearMonto(a.total) }}</strong>
+                <small class="muted">{{ a.mesesConVentas }} meses cerrados con ventas</small>
+              </div>
+              <div class="stat" *ngIf="anioActualFila?.variacion !== null && anioActualFila?.variacion !== undefined">
+                <span>{{ anioActualFila!.anio }} vs {{ anioActualFila!.anio - 1 }} ({{ anioActualFila!.periodoVariacion }})</span>
+                <strong [class.t-green]="anioActualFila!.variacion! > 0" [class.t-red]="anioActualFila!.variacion! < 0">
+                  {{ anioActualFila!.variacion! > 0 ? '+' : '' }}{{ anioActualFila!.variacion }}%
+                </strong>
+                <small class="muted">meses con ventas en ambos años</small>
+              </div>
+              <div class="stat" *ngIf="mejorAnio as m">
+                <span>Mejor año</span>
+                <strong>{{ m.anio }}</strong>
+                <small class="muted">${{ formatearMonto(m.total) }}</small>
+              </div>
+            </div>
+
+            <div class="chart-box">
+              <ngx-charts-bar-vertical
+                [view]="view" [scheme]="colorSchemeBar" [customColors]="coloresAnios"
+                [results]="vistaAnios === 'total' ? datosAnios : datosAniosPromedio"
+                [xAxis]="true" [yAxis]="true" [legend]="false"
+                [showXAxisLabel]="false" [showYAxisLabel]="true"
+                [yAxisLabel]="vistaAnios === 'total' ? 'Total del año' : 'Promedio por mes con ventas'"
+                [showDataLabel]="true" [roundEdges]="false" [barPadding]="40"
+                [yAxisTickFormatting]="fmtEje" [dataLabelFormatting]="fmtMontoSinCero">
+                <ng-template #tooltipTemplate let-model="model">
+                  <span class="tooltip-label">{{ model.name }}{{ filaAnio(model.name)?.enCurso ? ' (en curso)' : '' }}</span>
+                  <span class="tooltip-val">{{ fmtMonto(model.value) }}{{ vistaAnios === 'promedio' ? ' por mes' : '' }}</span>
+                  <span class="tooltip-label" *ngIf="vistaAnios === 'total'">{{ filaAnio(model.name)?.mesesConVentas }} meses con ventas · promedio {{ fmtMonto(filaAnio(model.name)?.promedioMensual) }}/mes</span>
+                  <span class="tooltip-label" *ngIf="vistaAnios === 'promedio'">Total {{ fmtMonto(filaAnio(model.name)?.total) }} en {{ filaAnio(model.name)?.mesesConVentas }} meses con ventas</span>
+                  <span class="tooltip-label">{{ textoVariacionAnio(filaAnio(model.name)) }}</span>
+                </ng-template>
+              </ngx-charts-bar-vertical>
+            </div>
+
+            <div class="table-wrap anual-tabla">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Año</th><th class="num">Total</th><th class="num">Meses con ventas</th>
+                    <th class="num">Promedio por mes</th><th class="num">Variación vs año anterior</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr *ngFor="let f of filasAnio" [class.en-curso]="f.enCurso">
+                    <td><b>{{ f.anio }}</b><small class="muted" *ngIf="f.enCurso"> · en curso</small></td>
+                    <td class="num">${{ formatearMonto(f.total) }}</td>
+                    <td class="num">{{ f.mesesConVentas }}<span class="muted"> / 12</span></td>
+                    <td class="num">${{ formatearMonto(f.promedioMensual) }}</td>
+                    <td class="num">
+                      <span class="var" *ngIf="f.variacion !== null; else sinComparables" [class.up]="f.variacion > 0" [class.down]="f.variacion < 0">
+                        <mat-icon>{{ f.variacion >= 0 ? 'arrow_upward' : 'arrow_downward' }}</mat-icon>{{ f.variacion > 0 ? '+' : '' }}{{ f.variacion }}%
+                        <small class="muted per">({{ f.periodoVariacion }})</small>
+                      </span>
+                      <ng-template #sinComparables><span class="muted">sin meses comparables</span></ng-template>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="nota-anios muted">
+              <mat-icon>info</mat-icon>
+              Hay años incompletos: compare el <b>promedio por mes</b> y la <b>variación</b> (solo meses con ventas en ambos años), no solo el total.
+              Los años cerrados se guardan en el navegador; el botón Actualizar los vuelve a calcular.
+            </p>
           </ng-container>
         </div>
 
@@ -341,8 +415,7 @@
             <span>Bajo el promedio</span>
             <i class="escala-barra"></i>
             <span>Sobre el promedio</span>
-            <span class="escala-hoy" *ngIf="diaEnCurso !== null"><i></i>Hoy (en curso, no se compara)</span>
-            <span class="escala-prom">Promedio por día con ventas: <b>{{ promedio }}</b></span>
+            <span class="escala-prom">Promedio por día con ventas<span *ngIf="diaEnCurso !== null"> (sin contar hoy)</span>: <b>{{ promedio }}</b></span>
           </div>
         </ng-template>
 
@@ -480,6 +553,8 @@
 
   </main>
 
+  <app-footer></app-footer>
+
   <!-- Botón flotante para agregar venta -->
   <button class="fab" (click)="iraventas()" title="Agregar venta manual">
     <mat-icon>add_shopping_cart</mat-icon><span>Nueva venta</span>
@@ -504,6 +579,12 @@
       <button class="icon-btn ghost sm" (click)="removeToast(toast)" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
     </div>
   </div>
+</div>
+
+<!-- ================= PANEL: NUEVA VENTA (formulario flotante) ================= -->
+<!-- No se cierra al hacer clic fuera para no perder una venta a medio ingresar: X o Esc (con confirmación) -->
+<div *ngIf="mostrarIngresoVenta" class="overlay overlay-venta">
+  <app-ingresoventa [modal]="true" (cerrar)="cerrarIngresoVenta()" (guardada)="onVentaGuardada()"></app-ingresoventa>
 </div>
 
 <!-- ================= MODAL: EDITAR VENTA ================= -->

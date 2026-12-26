@@ -1,213 +1,143 @@
-<div class="ingreso-venta-container">
-  <!-- Header -->
-  <div class="header-section">
-    <button (click)="volverHome()" class="btn-volver">
-      ← Volver al Dashboard
-    </button>
-    <h1>Ingreso Manual de Ventas</h1>
-  </div>
+<!-- Ingreso manual de ventas. En el home se abre como panel flotante ([modal]="true");
+     en /ingresoventa se muestra como página con el mismo panel centrado. -->
+<div class="pagina" [class.es-modal]="modal">
+  <section class="panel-venta" role="dialog" aria-modal="true" aria-labelledby="titulo-venta">
 
-  <!-- Mensaje de Alerta -->
-  <div *ngIf="mostrarMensaje" class="alerta" [ngClass]="{'alerta-success': mensajeTipo === 'success', 'alerta-error': mensajeTipo === 'error'}">
-    <span>{{ mensajeTexto }}</span>
-    <button (click)="cerrarMensaje()" class="btn-cerrar-alerta">×</button>
-  </div>
-
-  <!-- Formulario -->
-  <form [formGroup]="ventaForm" (ngSubmit)="guardarVenta()" class="venta-form">
-
-    <!-- Sección 1: Datos Generales -->
-    <div class="form-section">
-      <h2>Datos Generales de la Venta</h2>
-      <div class="form-row">
-        <div class="form-group">
-          <label for="fechaventa">Fecha de Venta *</label>
-          <input
-            type="date"
-            id="fechaventa"
-            formControlName="fechaventa"
-            class="form-control"
-            [class.is-invalid]="ventaForm.get('fechaventa')?.invalid && ventaForm.get('fechaventa')?.touched">
-          <div class="error-message" *ngIf="ventaForm.get('fechaventa')?.invalid && ventaForm.get('fechaventa')?.touched">
-            La fecha es requerida
-          </div>
-        </div>
-
-        <div class="form-group">
-          <label for="nroboleta">Nro. Boleta</label>
-          <input
-            type="text"
-            id="nroboleta"
-            formControlName="nroboleta"
-            class="form-control"
-            placeholder="Ej: 001-0012345">
-        </div>
-
-        <div class="form-group">
-          <label for="tipopago">Tipo de Pago *</label>
-          <select
-            id="tipopago"
-            formControlName="tipopago"
-            class="form-control"
-            [class.is-invalid]="ventaForm.get('tipopago')?.invalid && ventaForm.get('tipopago')?.touched">
-            <option *ngFor="let tipo of tiposPago" [value]="tipo.value">{{ tipo.label }}</option>
-          </select>
-        </div>
+    <!-- Encabezado -->
+    <header class="pv-head">
+      <div class="pv-icon"><mat-icon>add_shopping_cart</mat-icon></div>
+      <div class="pv-title">
+        <h2 id="titulo-venta">Nueva venta</h2>
+        <p>Ingreso manual · se registra como «INGRESO MANUAL»</p>
       </div>
+      <button type="button" class="icon-btn" (click)="volverHome()" [disabled]="guardando"
+              [attr.aria-label]="modal ? 'Cerrar' : 'Volver al panel'" [title]="modal ? 'Cerrar (Esc)' : 'Volver al panel'">
+        <mat-icon>{{ modal ? 'close' : 'arrow_back' }}</mat-icon>
+      </button>
+    </header>
 
-      <!-- Datos opcionales de Transbank -->
-      <div class="transbank-section" *ngIf="ventaForm.get('tipopago')?.value === 'TARJETA'">
-        <h3>Datos de Transbank (Opcional)</h3>
-        <div class="form-row">
-          <div class="form-group">
-            <label for="comisiontbk">Comisión TBK</label>
-            <input
-              type="number"
-              id="comisiontbk"
-              formControlName="comisiontbk"
-              class="form-control"
-              placeholder="0.00"
-              step="0.01">
-          </div>
-
-          <div class="form-group">
-            <label for="estadotransbank">Estado Transbank</label>
-            <input
-              type="text"
-              id="estadotransbank"
-              formControlName="estadotransbank"
-              class="form-control"
-              placeholder="OK / ERROR">
-          </div>
-
-          <div class="form-group">
-            <label for="comunicacionpos">Comunicación POS</label>
-            <input
-              type="text"
-              id="comunicacionpos"
-              formControlName="comunicacionpos"
-              class="form-control">
-          </div>
-        </div>
-      </div>
+    <!-- Mensaje de resultado -->
+    <div *ngIf="mostrarMensaje" class="alerta" [class.ok]="mensajeTipo === 'success'" [class.error]="mensajeTipo === 'error'" role="status">
+      <mat-icon>{{ mensajeTipo === 'success' ? 'check_circle' : 'error' }}</mat-icon>
+      <span>{{ mensajeTexto }}</span>
+      <button type="button" class="alerta-x" (click)="cerrarMensaje()" aria-label="Cerrar mensaje"><mat-icon>close</mat-icon></button>
     </div>
 
-    <!-- Sección 2: Detalle de Productos -->
-    <div class="form-section">
-      <div class="detalle-header">
-        <h2>Detalle de Productos</h2>
-        <button type="button" (click)="agregarDetalle()" class="btn-agregar">
-          + Agregar Producto
-        </button>
-      </div>
+    <form [formGroup]="ventaForm" (ngSubmit)="guardarVenta()" class="pv-form" novalidate>
+      <div class="pv-body">
 
-      <div class="tabla-responsive">
-        <table class="tabla-detalles">
-          <thead>
-            <tr>
-              <th style="width: 40%;">Producto *</th>
-              <th style="width: 15%;">Cantidad *</th>
-              <th style="width: 15%;">Precio Unit.</th>
-              <th style="width: 20%;">Subtotal</th>
-              <th style="width: 10%;">Acción</th>
-            </tr>
-          </thead>
-          <tbody formArrayName="detalles">
-            <tr *ngFor="let detalle of detalles.controls; let i = index" [formGroupName]="i">
-              <td>
-                <input
-                  type="text"
-                  formControlName="idproducto"
-                  (blur)="onProductoChange(i)"
-                  class="form-control"
-                  placeholder="Ingrese ID o nombre del producto"
-                  [class.is-invalid]="detalle.get('idproducto')?.invalid && detalle.get('idproducto')?.touched">
-                <div class="error-message" *ngIf="detalle.get('idproducto')?.invalid && detalle.get('idproducto')?.touched">
-                  Ingrese un ID de producto válido
+        <!-- Datos generales -->
+        <div class="bloque">
+          <h3><mat-icon>receipt_long</mat-icon>Datos de la venta</h3>
+          <div class="grid-3">
+            <label class="field">
+              <span>Fecha de venta *</span>
+              <input type="date" formControlName="fechaventa"
+                     [class.is-invalid]="ventaForm.get('fechaventa')?.invalid && ventaForm.get('fechaventa')?.touched">
+              <small class="err" *ngIf="ventaForm.get('fechaventa')?.invalid && ventaForm.get('fechaventa')?.touched">La fecha es requerida</small>
+            </label>
+            <label class="field">
+              <span>Nro. boleta</span>
+              <input type="text" formControlName="nroboleta" placeholder="Ej: 001-0012345">
+            </label>
+            <div class="field">
+              <span>Tipo de pago *</span>
+              <div class="segmentado" role="radiogroup" aria-label="Tipo de pago">
+                <label *ngFor="let tipo of tiposPago" [class.activo]="ventaForm.get('tipopago')?.value === tipo.value">
+                  <input type="radio" formControlName="tipopago" [value]="tipo.value">
+                  <mat-icon>{{ tipo.value === 'EFECTIVO' ? 'payments' : tipo.value === 'TARJETA' ? 'credit_card' : 'swap_horiz' }}</mat-icon>
+                  {{ tipo.label }}
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Datos opcionales de Transbank (solo tarjeta) -->
+          <div class="transbank" *ngIf="ventaForm.get('tipopago')?.value === 'TARJETA'">
+            <p class="sub"><mat-icon>credit_card</mat-icon>Datos de Transbank (opcional)</p>
+            <div class="grid-3">
+              <label class="field">
+                <span>Comisión TBK</span>
+                <input type="number" formControlName="comisiontbk" placeholder="0" step="0.01">
+              </label>
+              <label class="field">
+                <span>Estado Transbank</span>
+                <input type="text" formControlName="estadotransbank" placeholder="OK / ERROR">
+              </label>
+              <label class="field">
+                <span>Comunicación POS</span>
+                <input type="text" formControlName="comunicacionpos">
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Detalle de productos -->
+        <div class="bloque">
+          <div class="bloque-head">
+            <h3><mat-icon>inventory_2</mat-icon>Productos <span class="cuenta">{{ detalles.length }}</span></h3>
+            <button type="button" class="btn btn-soft btn-sm" (click)="agregarDetalle()">
+              <mat-icon>add</mat-icon>Agregar producto
+            </button>
+          </div>
+
+          <div class="lineas" formArrayName="detalles">
+            <div class="linea linea-head" aria-hidden="true">
+              <span>Producto *</span><span>Cantidad *</span><span>Precio unit.</span><span class="num">Subtotal</span><span></span>
+            </div>
+            <div class="linea" *ngFor="let detalle of detalles.controls; let i = index" [formGroupName]="i">
+              <label class="celda">
+                <span class="etq">Producto *</span>
+                <input type="text" formControlName="idproducto" (blur)="onProductoChange(i)"
+                       placeholder="ID o nombre del producto"
+                       [class.is-invalid]="detalle.get('idproducto')?.invalid && detalle.get('idproducto')?.touched">
+                <small class="err" *ngIf="detalle.get('idproducto')?.invalid && detalle.get('idproducto')?.touched">Ingrese un producto</small>
+              </label>
+              <label class="celda">
+                <span class="etq">Cantidad *</span>
+                <input type="number" formControlName="cantidad" (input)="onCantidadChange(i)" min="1"
+                       [class.is-invalid]="detalle.get('cantidad')?.invalid && detalle.get('cantidad')?.touched">
+              </label>
+              <label class="celda">
+                <span class="etq">Precio unit.</span>
+                <div class="con-prefijo">
+                  <i>$</i>
+                  <input type="number" formControlName="preciounitario" (input)="onCantidadChange(i)" placeholder="0" min="0" step="1">
                 </div>
-              </td>
-              <td>
-                <input
-                  type="number"
-                  formControlName="cantidad"
-                  (input)="onCantidadChange(i)"
-                  class="form-control"
-                  min="1"
-                  [class.is-invalid]="detalle.get('cantidad')?.invalid && detalle.get('cantidad')?.touched">
-              </td>
-              <td>
-                <input
-                  type="number"
-                  formControlName="preciounitario"
-                  (input)="onCantidadChange(i)"
-                  class="form-control"
-                  placeholder="0.00"
-                  step="0.01"
-                  min="0">
-              </td>
-              <td>
-                <input
-                  type="number"
-                  formControlName="preciosubtotal"
-                  class="form-control subtotal-readonly"
-                  readonly
-                  step="0.01">
-              </td>
-              <td class="text-center">
-                <button
-                  type="button"
-                  (click)="eliminarDetalle(i)"
-                  class="btn-eliminar"
-                  [disabled]="detalles.length === 1"
-                  title="Eliminar">
-                  🗑️
+              </label>
+              <div class="celda num">
+                <span class="etq">Subtotal</span>
+                <strong class="subtotal">${{ formatearMonto(detalle.get('preciosubtotal')?.value) }}</strong>
+              </div>
+              <div class="celda acc">
+                <button type="button" class="icon-btn danger" (click)="eliminarDetalle(i)"
+                        [disabled]="detalles.length === 1" title="Quitar producto" aria-label="Quitar producto">
+                  <mat-icon>delete_outline</mat-icon>
                 </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-    <!-- Sección 3: Totales -->
-    <div class="form-section totales-section">
-      <h2>Resumen de la Venta</h2>
-      <div class="totales-grid">
-        <div class="total-item">
-          <span class="total-label">Total Artículos:</span>
-          <span class="total-value">{{ getTotalArticulos() }}</span>
-        </div>
-        <div class="total-item">
-          <span class="total-label">Subtotal:</span>
-          <span class="total-value">${{ getSubtotalVenta() | number:'1.2-2' }}</span>
-        </div>
-        <div class="total-item">
-          <span class="total-label">IVA (19%):</span>
-          <span class="total-value">${{ getIVA() | number:'1.2-2' }}</span>
-        </div>
-        <div class="total-item total-final">
-          <span class="total-label">TOTAL:</span>
-          <span class="total-value">${{ getTotalImporte() | number:'1.2-2' }}</span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
-    </div>
 
-    <!-- Botones de Acción -->
-    <div class="form-actions">
-      <button
-        type="button"
-        (click)="limpiarFormulario()"
-        class="btn-secundario"
-        [disabled]="guardando">
-        Limpiar Formulario
-      </button>
-      <button
-        type="submit"
-        class="btn-primario"
-        [disabled]="guardando || ventaForm.invalid">
-        <span *ngIf="!guardando">💾 Guardar Venta</span>
-        <span *ngIf="guardando">⏳ Guardando...</span>
-      </button>
-    </div>
-  </form>
+      <!-- Resumen y acciones (fijo al pie del panel) -->
+      <footer class="pv-foot">
+        <dl class="resumen">
+          <div><dt>Artículos</dt><dd>{{ getTotalArticulos() }}</dd></div>
+          <div><dt>Neto</dt><dd>${{ formatearMonto(getSubtotalVenta()) }}</dd></div>
+          <div><dt>IVA 19%</dt><dd>${{ formatearMonto(getIVA()) }}</dd></div>
+          <div class="total"><dt>Total</dt><dd>${{ formatearMonto(getTotalImporte()) }}</dd></div>
+        </dl>
+        <div class="acciones">
+          <button type="button" class="btn btn-ghost" (click)="limpiarFormulario()" [disabled]="guardando">
+            <mat-icon>restart_alt</mat-icon>Limpiar
+          </button>
+          <button type="submit" class="btn btn-primary" [disabled]="guardando || ventaForm.invalid">
+            <ng-container *ngIf="!guardando"><mat-icon>save</mat-icon>Guardar venta</ng-container>
+            <ng-container *ngIf="guardando"><span class="spinner"></span>Guardando…</ng-container>
+          </button>
+        </div>
+      </footer>
+    </form>
+  </section>
 </div>

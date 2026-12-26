@@ -18,6 +18,8 @@ import { IngresoventaComponent } from './components/ingresoventa/ingresoventa.co
 import { GastosComponent } from './components/gastos/gastos.component';
 import { ConciliacionComponent } from './components/conciliacion/conciliacion.component';
 import { ProductosVendingComponent } from './components/productos-vending/productos-vending.component';
+import { TopbarComponent } from './shared/topbar/topbar.component';
+import { FooterComponent } from './shared/footer/footer.component';
 
 
 @NgModule({
@@ -31,7 +33,9 @@ import { ProductosVendingComponent } from './components/productos-vending/produc
     IngresoventaComponent,
     GastosComponent,
     ConciliacionComponent,
-    ProductosVendingComponent
+    ProductosVendingComponent,
+    TopbarComponent,
+    FooterComponent
   ],
   imports: [
     BrowserModule,

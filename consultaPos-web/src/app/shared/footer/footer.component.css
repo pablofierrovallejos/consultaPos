@@ -1,0 +1,16 @@
+:host { display: block; margin-top: auto; }
+.pie {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  max-width: 1440px; margin: 0 auto; padding: 18px 24px 28px; border-top: 1px solid var(--border);
+  font-size: 12.5px; color: var(--muted);
+}
+.pie-marca, .pie-datos, .pie-datos span { display: inline-flex; align-items: center; gap: 8px; }
+.pie-datos { gap: 16px; }
+.pie-marca b { color: var(--text); font-weight: 600; }
+.pie-logo {
+  width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center;
+  background: linear-gradient(135deg, #4f46e5, #0ea5e9); color: #fff;
+}
+.pie-logo mat-icon { font-size: 15px; width: 15px; height: 15px; }
+.pie-datos mat-icon { font-size: 15px; width: 15px; height: 15px; }
+@media (max-width: 720px) { .pie { padding: 16px 16px 24px; justify-content: center; text-align: center; } }

@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, EventEmitter, HostListener, Input, OnInit, Output } from '@angular/core';
 import { FormBuilder, FormGroup, Validators, FormArray } from '@angular/forms';
 import { ApiService } from '../../service/api.service';
 import { Venta, DetalleVenta, Producto } from '../../models/venta.model';
@@ -10,6 +10,13 @@ import { Router } from '@angular/router';
   styleUrls: ['./ingresoventa.component.css']
 })
 export class IngresoventaComponent implements OnInit {
+
+  /** true: se muestra como panel flotante sobre el home; false: página /ingresoventa */
+  @Input() modal = false;
+  /** El usuario cerró el panel (solo en modo modal) */
+  @Output() cerrar = new EventEmitter<void>();
+  /** Se guardó una venta: el home recarga sus datos */
+  @Output() guardada = new EventEmitter<void>();
 
   ventaForm!: FormGroup;
   productos: Producto[] = [];
@@ -360,6 +367,7 @@ export class IngresoventaComponent implements OnInit {
 
       this.mostrarMensajeAlerta('Venta guardada exitosamente', 'success');
       this.limpiarFormulario();
+      this.guardada.emit();
 
     } catch (error) {
       console.error('Error al guardar venta:', error);
@@ -412,6 +420,31 @@ export class IngresoventaComponent implements OnInit {
   }
 
   volverHome(): void {
-    this.router.navigate(['/']);
+    if (!this.modal) {
+      this.router.navigate(['/']);
+      return;
+    }
+    if (this.guardando) { return; }
+    if (this.tieneDatosSinGuardar() && !confirm('Hay una venta en curso sin guardar. ¿Descartarla y cerrar?')) {
+      return;
+    }
+    this.cerrar.emit();
+  }
+
+  /** Escape cierra el panel flotante (con confirmación si hay datos) */
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    if (this.modal) { this.volverHome(); }
+  }
+
+  /** ¿El usuario escribió algo que se perdería al cerrar? */
+  tieneDatosSinGuardar(): boolean {
+    return this.detalles.controls.some(d => !!d.get('idproducto')?.value || Number(d.get('preciounitario')?.value) > 0)
+      || !!this.ventaForm.get('nroboleta')?.value;
+  }
+
+  /** Montos en formato chileno: punto de miles, sin decimales */
+  formatearMonto(valor: number): string {
+    return Math.round(Number(valor) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   }
 }
