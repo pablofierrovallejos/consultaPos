@@ -1,6 +1,6 @@
 {
   "name": "consulta-post",
-  "version": "1.61.0",
+  "version": "1.62.0",
   "scripts": {
     "ng": "ng",
     "version:gen": "node scripts/gen-version.js",
