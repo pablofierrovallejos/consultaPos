@@ -1,114 +1,180 @@
-<mat-toolbar color="primary">Login |   <button  (click)="iraproductos()"> Productos </button>   | <button  (click)="iraventas()"> Ventas </button> |  <button  (click)="iraenergia()"> Energía</button>  | <button  (click)="iragastos()"> Gastos</button> | <button  (click)="iraconciliacion()"> Conciliación</button> | <!-- <button  (click)="iraclientes()"> Ir a cliente</button> --> </mat-toolbar>
+<div class="shell">
+  <app-topbar></app-topbar>
 
-<!-- Mensaje de Alerta -->
-<div *ngIf="mostrarMensaje" class="alerta" [ngClass]="{'alerta-success': mensajeTipo === 'success', 'alerta-error': mensajeTipo === 'error'}">
-  <span>{{ mensajeTexto }}</span>
-  <button (click)="cerrarMensajeAlerta()" class="btn-cerrar-alerta">×</button>
-</div>
-
-<div>
-    <div style="display: flex; justify-content: space-between; align-items: center; max-width: 1200px; margin: 20px auto; padding: 0 20px;">
-      <h2>Data Productos</h2>
-      <div style="display: flex; gap: 10px;">
-        <button class="btn-productos-vending" (click)="iraproductosvending()">
-          🤖 Máquina Vending
-        </button>
-        <button class="btn-nuevo-producto" (click)="abrirModalNuevo()">
-          ➕ Nuevo Producto
-        </button>
-      </div>
+  <!-- Avisos -->
+  <div class="toasts" aria-live="polite">
+    <div *ngIf="mostrarMensaje" class="toast" [class.toast-success]="mensajeTipo === 'success'" [class.toast-error]="mensajeTipo === 'error'">
+      <mat-icon>{{ mensajeTipo === 'success' ? 'check_circle' : 'error' }}</mat-icon>
+      <span>{{ mensajeTexto }}</span>
+      <button class="icon-btn sm ghost" (click)="cerrarMensajeAlerta()" aria-label="Cerrar aviso"><mat-icon>close</mat-icon></button>
     </div>
+  </div>
 
-    <table class="styled-table" align="center" id="excel-table">
-        <thead class="table-dark">
+  <main class="content">
+
+    <section class="page-head">
+      <div>
+        <h1>Productos</h1>
+        <p class="muted">Catálogo de productos del punto de venta</p>
+      </div>
+      <div class="page-actions">
+        <button class="btn btn-outline" (click)="iraproductosvending()"><mat-icon>smart_toy</mat-icon>Máquina vending</button>
+        <button class="btn btn-primary" (click)="abrirModalNuevo()"><mat-icon>add</mat-icon>Nuevo producto</button>
+      </div>
+    </section>
+
+    <!-- Resumen -->
+    <section class="kpis">
+      <article class="kpi">
+        <div class="kpi-icon"><mat-icon>inventory_2</mat-icon></div>
+        <span class="kpi-label">Productos</span>
+        <strong class="kpi-value">{{ dataProductos.length }}</strong>
+        <span class="kpi-sub">en el catálogo</span>
+      </article>
+      <article class="kpi">
+        <div class="kpi-icon green"><mat-icon>check_circle</mat-icon></div>
+        <span class="kpi-label">Activos</span>
+        <strong class="kpi-value">{{ contar('ACTIVO') }}</strong>
+        <span class="kpi-sub">a la venta</span>
+      </article>
+      <article class="kpi">
+        <div class="kpi-icon amber"><mat-icon>pause_circle</mat-icon></div>
+        <span class="kpi-label">Inactivos</span>
+        <strong class="kpi-value">{{ contar('INACTIVO') }}</strong>
+        <span class="kpi-sub">fuera de venta</span>
+      </article>
+      <article class="kpi">
+        <div class="kpi-icon red"><mat-icon>production_quantity_limits</mat-icon></div>
+        <span class="kpi-label">Sin stock</span>
+        <strong class="kpi-value">{{ sinStock }}</strong>
+        <span class="kpi-sub">activos con disponible 0</span>
+      </article>
+    </section>
+
+    <!-- Tabla -->
+    <section class="panel">
+      <div class="panel-head">
+        <h2><mat-icon>list_alt</mat-icon>Catálogo</h2>
+        <span class="muted small">{{ productosFiltrados.length }} de {{ dataProductos.length }}</span>
+      </div>
+
+      <div class="toolbar">
+        <label class="search">
+          <mat-icon>search</mat-icon>
+          <input type="search" [(ngModel)]="busqueda" placeholder="Buscar por nombre o ID…" aria-label="Buscar producto">
+        </label>
+        <div class="chips" role="group" aria-label="Filtrar por estado">
+          <button class="chip" [class.active]="filtroEstado === 'TODOS'" (click)="filtroEstado = 'TODOS'">Todos <b>{{ dataProductos.length }}</b></button>
+          <button class="chip" [class.active]="filtroEstado === 'ACTIVO'" (click)="filtroEstado = 'ACTIVO'">Activos <b>{{ contar('ACTIVO') }}</b></button>
+          <button class="chip" [class.active]="filtroEstado === 'INACTIVO'" (click)="filtroEstado = 'INACTIVO'">Inactivos <b>{{ contar('INACTIVO') }}</b></button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="table" id="excel-table">
+          <thead>
             <tr>
-                <th>Id Producto</th>
-                <th>Nombre Producto</th>
-                <th>precio</th>
-                <th>Fecha Creacion</th>
-                <th>Estado</th>
-                <th>Disponible</th>
-                <th>Posicion</th>
-                <th>Eliminar</th>
-                <th>Editar</th>
-              </tr>
-       </thead>
-       <tbody>
-        <tr *ngFor="let item of dataProductos, index as id">
-          <td>{{item.idproductos}}</td>
-          <td>{{item.nombreproducto}}</td>
-          <td>{{item.precio}}</td>
-          <td>{{item.fechacreacion}}</td>
-          <td>
-            <span [ngClass]="{
-              'estado-activo': item.estado === 'ACTIVO',
-              'estado-inactivo': item.estado === 'INACTIVO'
-            }">
-              {{item.estado}}
-            </span>
-          </td>
-          <td>{{item.cantidaddisponible}}</td>
-          <td>{{item.nroposicion}}</td>
-          <td><button>Eliminar</button></td>
-          <td><button (click)="abrirModalEditar(item)">Editar</button></td>
-        </tr>
-        </tbody>
-    </table>
+              <th class="sortable num" (click)="ordenarPor('idproductos')">ID <mat-icon>{{ iconoOrden('idproductos') }}</mat-icon></th>
+              <th class="sortable" (click)="ordenarPor('nombreproducto')">Producto <mat-icon>{{ iconoOrden('nombreproducto') }}</mat-icon></th>
+              <th class="sortable num" (click)="ordenarPor('precio')">Precio <mat-icon>{{ iconoOrden('precio') }}</mat-icon></th>
+              <th>Creado</th>
+              <th class="sortable" (click)="ordenarPor('estado')">Estado <mat-icon>{{ iconoOrden('estado') }}</mat-icon></th>
+              <th class="sortable num" (click)="ordenarPor('cantidaddisponible')">Disponible <mat-icon>{{ iconoOrden('cantidaddisponible') }}</mat-icon></th>
+              <th class="sortable num" (click)="ordenarPor('nroposicion')">Posición <mat-icon>{{ iconoOrden('nroposicion') }}</mat-icon></th>
+              <th class="center">Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let item of productosFiltrados; trackBy: trackByProducto" [class.inactivo]="item.estado === 'INACTIVO'">
+              <td class="num muted">{{ item.idproductos }}</td>
+              <td class="nombre">{{ item.nombreproducto }}</td>
+              <td class="num strong">${{ formatearMonto(item.precio) }}</td>
+              <td class="muted nowrap">{{ formatearFecha(item.fechacreacion) }}</td>
+              <td>
+                <span class="badge" [class.ok]="item.estado === 'ACTIVO'" [class.off]="item.estado === 'INACTIVO'">
+                  <mat-icon>{{ item.estado === 'ACTIVO' ? 'check_circle' : 'pause_circle' }}</mat-icon>{{ item.estado === 'ACTIVO' ? 'Activo' : 'Inactivo' }}
+                </span>
+              </td>
+              <td class="num">
+                <span [class.stock-cero]="item.estado === 'ACTIVO' && +item.cantidaddisponible <= 0">{{ item.cantidaddisponible }}</span>
+              </td>
+              <td class="num">{{ item.nroposicion }}</td>
+              <td class="center nowrap">
+                <button class="icon-btn sm" (click)="abrirModalEditar(item)" title="Editar producto" aria-label="Editar producto">
+                  <mat-icon>edit</mat-icon>
+                </button>
+                <!-- Eliminar no estaba implementado (el botón anterior no hacía nada): se muestra deshabilitado -->
+                <button class="icon-btn sm danger" disabled title="Eliminar: aún no disponible" aria-label="Eliminar (no disponible)">
+                  <mat-icon>delete_outline</mat-icon>
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="empty" *ngIf="!productosFiltrados.length">
+          <mat-icon>inventory_2</mat-icon>
+          <p *ngIf="dataProductos.length">No hay productos que coincidan con la búsqueda.</p>
+          <p *ngIf="!dataProductos.length">Cargando productos…</p>
+        </div>
+      </div>
+    </section>
+  </main>
 
+  <app-footer></app-footer>
 </div>
 
-<!-- Modal de Edición/Nuevo -->
-<div class="modal-overlay" *ngIf="mostrarModal" (mousedown)="onOverlayMouseDown($event)">
-  <div class="modal-content" (click)="$event.stopPropagation()" (mousedown)="$event.stopPropagation()">
-    <div class="modal-header">
-      <h2>{{ modoEdicion ? 'Editar Producto' : 'Nuevo Producto' }}</h2>
-      <button class="btn-cerrar" (click)="cerrarModal()">×</button>
+<!-- ================= MODAL: NUEVO / EDITAR PRODUCTO ================= -->
+<div class="overlay" *ngIf="mostrarModal" (mousedown)="onOverlayMouseDown($event)">
+  <div class="modal" (click)="$event.stopPropagation()" (mousedown)="$event.stopPropagation()" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <div class="modal-icon"><mat-icon>{{ modoEdicion ? 'edit' : 'add_box' }}</mat-icon></div>
+      <div>
+        <h3>{{ modoEdicion ? 'Editar producto' : 'Nuevo producto' }}</h3>
+        <p class="muted">{{ modoEdicion ? 'ID ' + productoEditando?.idproductos : 'Se agrega al catálogo' }}</p>
+      </div>
+      <button class="icon-btn ghost" (click)="cerrarModal()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
     </div>
 
     <div class="modal-body" *ngIf="productoEditando">
-      <div class="form-group" *ngIf="modoEdicion">
-        <label>ID Producto:</label>
-        <input type="text" [(ngModel)]="productoEditando.idproductos" readonly class="form-control-readonly">
-      </div>
-
-      <div class="form-group">
-        <label>Nombre Producto *:</label>
-        <input type="text" [(ngModel)]="productoEditando.nombreproducto" class="form-control" placeholder="Ej: Coca Cola 500ml" required>
-      </div>
-
-      <div class="form-group">
-        <label>Precio *:</label>
-        <input type="number" [(ngModel)]="productoEditando.precio" class="form-control" step="1" min="0" placeholder="0" required>
-      </div>
-
-      <div class="form-group">
-        <label>Fecha Creación:</label>
-        <input type="date" [(ngModel)]="productoEditando.fechacreacion" class="form-control" [readonly]="modoEdicion" [class.form-control-readonly]="modoEdicion">
-      </div>
-
-      <div class="form-group">
-        <label>Estado *:</label>
-        <select [(ngModel)]="productoEditando.estado" class="form-control" required>
-          <option value="ACTIVO">ACTIVO</option>
-          <option value="INACTIVO">INACTIVO</option>
-        </select>
-      </div>
-
-      <div class="form-group">
-        <label>Cantidad Disponible *:</label>
-        <input type="number" [(ngModel)]="productoEditando.cantidaddisponible" class="form-control" min="0" placeholder="0" required>
-      </div>
-
-      <div class="form-group">
-        <label>Posición *:</label>
-        <input type="number" [(ngModel)]="productoEditando.nroposicion" class="form-control" min="0" placeholder="0" required>
+      <div class="form-grid">
+        <label class="field span-2">
+          <span>Nombre del producto *</span>
+          <input type="text" [(ngModel)]="productoEditando.nombreproducto" placeholder="Ej: Coca Cola 500ml" required>
+        </label>
+        <label class="field">
+          <span>Precio *</span>
+          <input type="number" [(ngModel)]="productoEditando.precio" step="1" min="0" placeholder="0" required>
+        </label>
+        <label class="field">
+          <span>Estado *</span>
+          <select [(ngModel)]="productoEditando.estado" required>
+            <option value="ACTIVO">ACTIVO</option>
+            <option value="INACTIVO">INACTIVO</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Cantidad disponible *</span>
+          <input type="number" [(ngModel)]="productoEditando.cantidaddisponible" min="0" placeholder="0" required>
+        </label>
+        <label class="field">
+          <span>Posición *</span>
+          <input type="number" [(ngModel)]="productoEditando.nroposicion" min="0" placeholder="0" required>
+        </label>
+        <label class="field">
+          <span>Fecha de creación <small *ngIf="modoEdicion">(no editable)</small></span>
+          <input type="date" [(ngModel)]="productoEditando.fechacreacion" [readonly]="modoEdicion">
+        </label>
+        <label class="field" *ngIf="modoEdicion">
+          <span>ID producto</span>
+          <input type="text" [(ngModel)]="productoEditando.idproductos" readonly>
+        </label>
       </div>
     </div>
 
-    <div class="modal-footer">
-      <button class="btn-cancelar" (click)="cerrarModal()">Cancelar</button>
-      <button class="btn-guardar" (click)="guardarProducto()">
-        {{ modoEdicion ? 'Guardar Cambios' : 'Agregar Producto' }}
+    <div class="modal-foot">
+      <button class="btn btn-ghost" (click)="cerrarModal()">Cancelar</button>
+      <button class="btn btn-primary" (click)="guardarProducto()">
+        <mat-icon>save</mat-icon>{{ modoEdicion ? 'Guardar cambios' : 'Agregar producto' }}
       </button>
     </div>
   </div>

@@ -1,0 +1,19 @@
+<header class="topbar">
+  <a class="brand" (click)="router.navigate(['/'])" title="Ir al inicio">
+    <div class="brand-mark"><mat-icon>storefront</mat-icon></div>
+    <div class="brand-text">
+      <strong>ConsultaPos</strong>
+      <small>{{ subtitulo }}</small>
+    </div>
+  </a>
+
+  <nav class="nav" aria-label="Menú principal">
+    <button *ngFor="let item of items" type="button" class="nav-link"
+            [class.active]="paginaActiva === item.id" [attr.aria-current]="paginaActiva === item.id ? 'page' : null"
+            (click)="ir(item)">
+      <mat-icon>{{ item.icono }}</mat-icon><span>{{ item.texto }}</span>
+    </button>
+  </nav>
+
+  <ng-content select="[derecha]"></ng-content>
+</header>

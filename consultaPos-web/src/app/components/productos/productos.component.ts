@@ -1,11 +1,11 @@
-import { Component } from '@angular/core';
+import { Component, HostListener } from '@angular/core';
 import { ApiService } from '../../service/api.service';
 import { Router } from '@angular/router';
 
 @Component({
   selector: 'app-productos',
   templateUrl: './productos.component.html',
-  styleUrls: ['./productos.component.css']
+  styleUrls: ['../../shared/estilos/ui-base.css', './productos.component.css']
 })
 
 
@@ -22,7 +22,61 @@ export class ProductosComponent {
   mensajeTexto: string = '';
   mensajeTipo: 'success' | 'error' = 'success';
 
+  // Vista de la tabla (solo presentación: no cambia datos)
+  busqueda = '';
+  filtroEstado: 'TODOS' | 'ACTIVO' | 'INACTIVO' = 'TODOS';
+  ordenCampo: 'idproductos' | 'nombreproducto' | 'precio' | 'cantidaddisponible' | 'nroposicion' | 'estado' = 'idproductos';
+  ordenDir: 1 | -1 = 1;
+  private static readonly MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
   constructor(private ApiService: ApiService, private router: Router){
+  }
+
+  get productosFiltrados(): any[] {
+    const q = this.busqueda.trim().toLowerCase();
+    return this.dataProductos
+      .filter(p => this.filtroEstado === 'TODOS' || p.estado === this.filtroEstado)
+      .filter(p => !q || String(p.nombreproducto ?? '').toLowerCase().includes(q) || String(p.idproductos) === q)
+      .sort((a, b) => {
+        const x = a[this.ordenCampo], y = b[this.ordenCampo];
+        return this.ordenDir * String(x ?? '').localeCompare(String(y ?? ''), 'es', { numeric: true, sensitivity: 'base' });
+      });
+  }
+
+  ordenarPor(campo: ProductosComponent['ordenCampo']): void {
+    this.ordenDir = this.ordenCampo === campo ? (this.ordenDir === 1 ? -1 : 1) : 1;
+    this.ordenCampo = campo;
+  }
+
+  iconoOrden(campo: string): string {
+    return this.ordenCampo !== campo ? 'unfold_more' : (this.ordenDir === 1 ? 'arrow_upward' : 'arrow_downward');
+  }
+
+  contar(estado: 'ACTIVO' | 'INACTIVO'): number {
+    return this.dataProductos.filter(p => p.estado === estado).length;
+  }
+
+  get sinStock(): number {
+    return this.dataProductos.filter(p => p.estado === 'ACTIVO' && Number(p.cantidaddisponible) <= 0).length;
+  }
+
+  trackByProducto(_: number, p: any): any { return p.idproductos; }
+
+  /** Montos en formato chileno: punto de miles, sin decimales */
+  formatearMonto(valor: any): string {
+    return Math.round(Number(valor) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  }
+
+  /** "2023-01-01" → "01-ene-2023" (mismo formato de fechas que el home) */
+  formatearFecha(valor: any): string {
+    const m = String(valor ?? '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? `${m[3]}-${ProductosComponent.MESES_CORTOS[Number(m[2]) - 1]}-${m[1]}` : String(valor ?? '');
+  }
+
+  /** Esc cierra el modal de producto */
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    if (this.mostrarModal) { this.cerrarModal(); }
   }
 
 
