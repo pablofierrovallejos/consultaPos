@@ -1,235 +1,267 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, HostListener, OnDestroy, OnInit } from '@angular/core';
+import { Subscription } from 'rxjs';
+import { Color, ScaleType } from '@swimlane/ngx-charts';
 import { ApiService } from '../../service/api.service';
-import { Router } from '@angular/router';
 
+/** Un día de abonos Transbank, tal como lo entrega /api/abonos/transbank/{mes} (servicio-productos).
+ *  Los datos los carga el cron transbank-scraper (Selenium) en MySQL; esta página solo los lee. */
+interface Abono {
+  id: number;
+  fechaAbono: string;            // 'YYYY-MM-DD'
+  montoVenta: number;
+  comisiones: number;
+  ivaComisiones: number;
+  montoAnulaciones: number;
+  devolucionComisiones: number;
+  ivaDevolucion: number;
+  montoCobros: number;
+  ivaCobros: number;
+  totalAbonos: number;
+  archivoOrigen: string;
+  fechaProcesamiento: string;    // ISO con zona
+}
+
+type Columna = keyof Pick<Abono, 'montoVenta' | 'comisiones' | 'ivaComisiones' | 'devolucionComisiones' | 'ivaDevolucion'
+  | 'montoAnulaciones' | 'montoCobros' | 'ivaCobros' | 'totalAbonos'>;
+
+const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+/** Conciliación de abonos Transbank (mismo estilo que ventas y gastos) */
 @Component({
   selector: 'app-conciliacion',
   templateUrl: './conciliacion.component.html',
-  styleUrls: ['./conciliacion.component.css']
+  styleUrls: ['../../shared/estilos/ui-base.css', './conciliacion.component.css']
 })
-export class ConciliacionComponent implements OnInit {
+export class ConciliacionComponent implements OnInit, OnDestroy {
 
-  abonosTransbank: any[] = [];
-  error: string = '';
-  chartData: any[] = [];
-  pieChartData: any[] = [];
-  colorScheme: any = {
-    domain: ['#3f51b5']
-  };
-  pieColorScheme: any = {
-    domain: ['#2e7d32', '#c62828']
-  };
-  legendPosition: any = 'below';
-  mesActual: Date = new Date();
-  mesActualTexto: string = '';
+  mes = this.primerDia(new Date());
+  readonly hoy = new Date();
+  abonos: Abono[] = [];
+  cargando = false;
+  error = '';
+  ultimaActualizacion: Date | null = null;
+  pantallaAngosta = window.matchMedia('(max-width: 720px)').matches;
 
-  constructor(
-    private apiService: ApiService,
-    private router: Router
-  ) {}
+  // Gráficos (campos, no getters: ngx-charts re-dibuja con cada arreglo nuevo)
+  datosDias: any[] = [];
+  datosDistribucion: any[] = [];
+  readonly esquemaDias: Color = { name: 'abonos', selectable: true, group: ScaleType.Ordinal, domain: ['#1d4ed8'] };
+  readonly esquemaDistribucion: Color = { name: 'distribucion', selectable: true, group: ScaleType.Ordinal, domain: ['#1d4ed8', '#f97316', '#94a3b8'] };
+
+  /** Columnas de la tabla (mismas que antes) */
+  readonly columnas: { campo: Columna; titulo: string; fuerte?: boolean }[] = [
+    { campo: 'montoVenta', titulo: 'Monto venta', fuerte: true },
+    { campo: 'comisiones', titulo: 'Comisiones' },
+    { campo: 'ivaComisiones', titulo: 'IVA comisiones' },
+    { campo: 'devolucionComisiones', titulo: 'Devolución comisiones' },
+    { campo: 'ivaDevolucion', titulo: 'IVA devolución' },
+    { campo: 'montoAnulaciones', titulo: 'Anulaciones' },
+    { campo: 'montoCobros', titulo: 'Cobros' },
+    { campo: 'ivaCobros', titulo: 'IVA cobros' },
+    { campo: 'totalAbonos', titulo: 'Total abono', fuerte: true }
+  ];
+
+  private sub?: Subscription;
+
+  constructor(private api: ApiService) {}
 
   ngOnInit(): void {
-    this.actualizarMesTexto();
-    this.cargarAbonosTransbank();
+    this.cargar();
     this.registrarAuditoriaConsultaConciliacion();
   }
 
-  cargarAbonosTransbank(): void {
+  ngOnDestroy(): void { this.sub?.unsubscribe(); }
+
+  @HostListener('window:resize')
+  onResize(): void { this.pantallaAngosta = window.matchMedia('(max-width: 720px)').matches; }
+
+  // ---------- Mes ----------
+  get nombreMes(): string { return `${MESES[this.mes.getMonth()]} ${this.mes.getFullYear()}`; }
+  get esMesActual(): boolean { return this.claveMes(this.mes) === this.claveMes(this.hoy); }
+
+  cambiarMes(delta: number): void {
+    const nuevo = new Date(this.mes.getFullYear(), this.mes.getMonth() + delta, 1);
+    if (nuevo > this.primerDia(this.hoy)) { return; }
+    this.mes = nuevo;
+    this.cargar();
+  }
+
+  irHoy(): void {
+    if (this.esMesActual) { return; }
+    this.mes = this.primerDia(this.hoy);
+    this.cargar();
+  }
+
+  // ---------- Carga ----------
+  cargar(): void {
+    this.sub?.unsubscribe();
+    this.cargando = true;
     this.error = '';
-
-    // Obtener mes en formato YYYY-MM
-    const mes = `${this.mesActual.getFullYear()}-${String(this.mesActual.getMonth() + 1).padStart(2, '0')}`;
-
-    this.apiService.getAbonosTransbank(mes).subscribe(
-      (data: any[]) => {
-        this.abonosTransbank = data;
-        this.generarDatosGrafico();
-        this.generarDatosGraficoPie();
-        console.log('Abonos Transbank cargados:', data);
+    this.sub = this.api.getAbonosTransbank(this.claveMes(this.mes)).subscribe({
+      next: (data: Abono[]) => {
+        this.abonos = Array.isArray(data) ? data : [];
+        this.armarGraficos();
+        this.cargando = false;
+        this.ultimaActualizacion = new Date();
       },
-      (error) => {
-        console.error('Error al cargar abonos Transbank:', error);
-        this.abonosTransbank = [];
-        this.error = error.status === 404
-          ? 'El servicio de conciliación de Transbank aún no está disponible en el backend.'
+      error: e => {
+        this.abonos = [];
+        this.armarGraficos();
+        this.cargando = false;
+        this.error = e?.status === 404
+          ? 'El servicio de conciliación de Transbank no está disponible en el backend.'
           : 'No se pudo cargar la información de abonos Transbank.';
       }
-    );
-  }
-
-  generarDatosGrafico(): void {
-    // Ordenar los datos por fecha de menor a mayor
-    const datosOrdenados = [...this.abonosTransbank].sort((a, b) => {
-      const fechaA = new Date(a.fechaAbono).getTime();
-      const fechaB = new Date(b.fechaAbono).getTime();
-      return fechaA - fechaB;
     });
-
-    this.chartData = datosOrdenados.map(abono => ({
-      name: abono.fechaAbono,
-      value: abono.totalAbonos
-    }));
   }
 
-  generarDatosGraficoPie(): void {
-    const totalVentas = this.calcularTotalMontoVenta();
-    const totalCobros = this.calcularTotalCobroTransbank();
-    const total = totalVentas + totalCobros;
-
-    const porcentajeVentas = total > 0 ? ((totalVentas / total) * 100).toFixed(1) : '0.0';
-    const porcentajeCobros = total > 0 ? ((totalCobros / total) * 100).toFixed(1) : '0.0';
-
-    this.pieChartData = [
-      {
-        name: `Total Ventas (${porcentajeVentas}%)`,
-        value: totalVentas,
-        extra: porcentajeVentas
-      },
-      {
-        name: `Total Cobros Transbank (${porcentajeCobros}%)`,
-        value: totalCobros,
-        extra: porcentajeCobros
-      }
+  private armarGraficos(): void {
+    const ordenados = [...this.abonos].sort((a, b) => a.fechaAbono.localeCompare(b.fechaAbono));
+    this.datosDias = ordenados.map(a => ({ name: this.fechaCorta(a.fechaAbono), value: Number(a.totalAbonos) || 0, extra: a }));
+    const distribucion = [
+      { name: 'Abonado', value: Math.round(this.total('totalAbonos')) },
+      { name: 'Costo Transbank', value: Math.round(this.costoTransbank) },
+      { name: 'Anulaciones', value: Math.round(this.total('montoAnulaciones')) }
     ];
+    this.datosDistribucion = distribucion.filter(d => d.value > 0);
   }
 
-  // Métodos de navegación mensual
-  mesAnterior(): void {
-    this.mesActual = new Date(this.mesActual.getFullYear(), this.mesActual.getMonth() - 1, 1);
-    this.actualizarMesTexto();
-    this.cargarAbonosTransbank();
+  // ---------- Totales ----------
+  total(campo: Columna): number {
+    return this.abonos.reduce((t, a) => t + (Number(a[campo]) || 0), 0);
   }
 
-  mesSiguiente(): void {
-    this.mesActual = new Date(this.mesActual.getFullYear(), this.mesActual.getMonth() + 1, 1);
-    this.actualizarMesTexto();
-    this.cargarAbonosTransbank();
+  /** Lo que cobra Transbank: comisiones + IVA + cobros + IVA, menos devoluciones de comisión (+ su IVA) */
+  get costoTransbank(): number {
+    return this.total('comisiones') + this.total('ivaComisiones') + this.total('montoCobros') + this.total('ivaCobros')
+      - this.total('devolucionComisiones') - this.total('ivaDevolucion');
   }
 
-  actualizarMesTexto(): void {
-    const meses = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
-                   'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
-    this.mesActualTexto = `${meses[this.mesActual.getMonth()]} ${this.mesActual.getFullYear()}`;
+  /** Costo como % de lo vendido con tarjeta */
+  get tasaEfectiva(): number {
+    const venta = this.total('montoVenta');
+    return venta > 0 ? (this.costoTransbank / venta) * 100 : 0;
   }
 
-  // Método para calcular total mensual
-  calcularTotalMensual(): number {
-    return this.abonosTransbank.reduce((total, abono) => total + (abono.totalAbonos || 0), 0);
+  get ultimoAbono(): Abono | undefined {
+    return this.abonos.reduce((u: Abono | undefined, a) => (!u || a.fechaAbono > u.fechaAbono ? a : u), undefined);
   }
 
-  // Método para calcular total monto venta mensual
-  calcularTotalMontoVenta(): number {
-    return this.abonosTransbank.reduce((total, abono) => total + (abono.montoVenta || 0), 0);
+  /** Última extracción del cron (fechaProcesamiento más reciente) */
+  get ultimaExtraccion(): string {
+    const f = this.abonos.map(a => a.fechaProcesamiento).filter(Boolean).sort().pop();
+    return f ? this.fechaHora(f) : '';
   }
 
-  // Método para calcular total cobros Transbank
-  calcularTotalCobroTransbank(): number {
-    return this.abonosTransbank.reduce((total, abono) => {
-      const comisiones = abono.comisiones || 0;
-      const ivaComisiones = abono.ivaComisiones || 0;
-      const montoCobros = abono.montoCobros || 0;
-      const ivaCobros = abono.ivaCobros || 0;
-      return total + comisiones + ivaComisiones + montoCobros + ivaCobros;
-    }, 0);
+  columnaConDatos(campo: Columna): boolean { return this.abonos.some(a => Number(a[campo])); }
+
+  // ---------- Formato ----------
+  monto(valor: any): string {
+    const n = Math.round(Number(valor) || 0);
+    return `${n < 0 ? '-' : ''}$${String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.')}`;
   }
 
-  // Método para calcular total de una columna específica
-  calcularTotalColumna(campo: string): number {
-    return this.abonosTransbank.reduce((total, abono) => total + (abono[campo] || 0), 0);
+  readonly fmtMonto = (v: any): string => this.monto(v);
+
+  /** 3.4567 → "3,46" (coma decimal chilena) */
+  pct(valor: number, decimales: number): string {
+    return (Number(valor) || 0).toFixed(decimales).replace('.', ',');
+  }
+  readonly fmtPorcentaje = (v: any): string => String(Math.round(Number(v) || 0));
+
+  /** Montos sobre las barras: "55.813" completo si caben, abreviado en pantallas angostas */
+  readonly fmtBarra = (v: any): string => {
+    const n = Math.round(Number(v) || 0);
+    if (!n) { return ''; }
+    if (!this.pantallaAngosta) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
+    return n >= 1000 ? `${Math.round(n / 1000)} mil` : String(n);
+  };
+
+  readonly fmtEje = (v: any): string => {
+    const n = Number(v);
+    if (!Number.isInteger(n)) { return ''; }
+    return Math.abs(n) >= 1000 ? `${Math.round(n / 1000)} mil` : String(n);
+  };
+
+  /** '2026-12-24' → '24-dic-2026' */
+  fecha(iso: string): string {
+    const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? `${m[3]}-${MESES_CORTOS[Number(m[2]) - 1]}-${m[1]}` : String(iso || '');
   }
 
-  // Método para formatear montos con separador de miles
-  formatearMonto(valor: number): string {
-    return Math.round(valor).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  /** '2026-12-24' → '24 dic' (eje del gráfico) */
+  fechaCorta(iso: string): string {
+    const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? `${Number(m[3])} ${MESES_CORTOS[Number(m[2]) - 1]}` : String(iso || '');
   }
 
-  // Métodos de navegación
-  iraproductos(): void {
-    this.router.navigate(['/productos']);
+  /** '2026-12-26T12:00:33.000-03:00' → '26-dic-2026 12:00' (hora tal como viene, sin convertir zona) */
+  fechaHora(iso: string): string {
+    const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+    return m ? `${m[3]}-${MESES_CORTOS[Number(m[2]) - 1]}-${m[1]} ${m[4]}:${m[5]}` : String(iso || '');
   }
 
-  iraventas(): void {
-    this.router.navigate(['/home']);
+  abonoDeEtiqueta(etiqueta: string): Abono | undefined {
+    return this.datosDias.find(d => d.name === etiqueta)?.extra;
   }
 
-  iraenergia(): void {
-    this.router.navigate(['/energia']);
+  costoDe(a: Abono): number {
+    return (Number(a.comisiones) || 0) + (Number(a.ivaComisiones) || 0) + (Number(a.montoCobros) || 0) + (Number(a.ivaCobros) || 0)
+      - (Number(a.devolucionComisiones) || 0) - (Number(a.ivaDevolucion) || 0);
   }
 
-  iragastos(): void {
-    this.router.navigate(['/gastos']);
+  /** Conciliación de cada día: venta − costo − anulaciones debería dar el abono. Devuelve la diferencia (0 = cuadra). */
+  diferencia(a: Abono): number {
+    const esperado = (Number(a.montoVenta) || 0) - this.costoDe(a) - (Number(a.montoAnulaciones) || 0);
+    const dif = (Number(a.totalAbonos) || 0) - esperado;
+    return Math.abs(dif) < 1 ? 0 : dif;
   }
 
-  iraconciliacion(): void {
-    this.router.navigate(['/conciliacion']);
-  }
+  /** Días cuyo abono no cuadra con venta − costo − anulaciones (posible lectura errónea del extractor) */
+  get diasQueNoCuadran(): Abono[] { return this.abonos.filter(a => this.diferencia(a) !== 0); }
 
-  // Auditoría
-  async registrarAuditoriaConsultaConciliacion(): Promise<void> {
+  trackAbono(_: number, a: Abono): number { return a.id; }
+
+  // ---------- Utilidades ----------
+  private primerDia(d: Date): Date { return new Date(d.getFullYear(), d.getMonth(), 1); }
+  private claveMes(d: Date): string { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }
+
+  // ---------- Auditoría (igual que antes) ----------
+  private async registrarAuditoriaConsultaConciliacion(): Promise<void> {
     try {
-      const geoData = await this.obtenerGeolocalizacion();
-      const auditoria = {
-        hostorigen: geoData.query || 'localhost',
+      const geo = await this.obtenerGeolocalizacion();
+      this.api.registrarAuditoria({
+        hostorigen: 'localhost',
         modulo: '/conciliacion',
         accionrealizada: 'Consulta Conciliación',
         usuario: 'hp',
-        detalles: `Acceso al módulo de conciliación | Precisión: ${geoData.precision}`,
+        detalles: `Acceso al módulo de conciliación | Precisión: ${geo.precision}`,
         dataprocesada: JSON.stringify({
           fecha_acceso: new Date().toISOString(),
           url: window.location.href,
-          total_abonos: this.abonosTransbank.length,
-          geolocalizacion: { precision: geoData.precision, isp: geoData.isp }
+          total_abonos: this.abonos.length,
+          geolocalizacion: { precision: geo.precision, isp: 'Local' }
         }),
-        latitud: geoData.lat || 0,
-        longitud: geoData.lon || 0,
-        ciudad: geoData.city || 'Desconocida',
-        region: geoData.regionName || 'Desconocida',
-        pais: geoData.country || 'Chile'
-      };
-      this.apiService.registrarAuditoria(auditoria).subscribe(
-        () => console.log('✅ Auditoría conciliación registrada'),
-        (error) => console.warn('⚠️ Error auditoría conciliación:', error)
-      );
-    } catch (error) {
-      console.error('❌ Error auditoría conciliación:', error);
-    }
-  }
-
-  async obtenerGeolocalizacion(): Promise<any> {
-    let geoData: any = {
-      query: 'localhost', lat: -33.4489, lon: -70.6693, city: 'Santiago',
-      regionName: 'Región Metropolitana', country: 'Chile', isp: 'Local',
-      timezone: 'America/Santiago', precision: 'default'
-    };
-    try {
-      const posicion = await this.obtenerPosicionGPS();
-      if (posicion) {
-        geoData.lat = posicion.latitude;
-        geoData.lon = posicion.longitude;
-        geoData.accuracy = posicion.accuracy;
-        geoData.precision = posicion.accuracy < 100 ? 'gps-high' : 'gps-medium';
-        geoData.city = 'Santiago';
-        geoData.regionName = 'Región Metropolitana';
-      }
+        latitud: geo.lat,
+        longitud: geo.lon,
+        ciudad: 'Santiago',
+        region: 'Región Metropolitana',
+        pais: 'Chile'
+      }).subscribe({ error: e => console.warn('Auditoría conciliación no registrada:', e) });
     } catch (e) {
-      console.log('GPS no disponible, usando ubicación por defecto');
+      console.warn('Auditoría conciliación no registrada:', e);
     }
-    geoData.timestamp = new Date().toISOString();
-    geoData.userAgent = navigator.userAgent;
-    geoData.platform = navigator.platform;
-    return geoData;
   }
 
-  private obtenerPosicionGPS(): Promise<any> {
-    return new Promise((resolve) => {
-      if (!navigator.geolocation) { resolve(null); return; }
-      const timeoutId = setTimeout(() => resolve(null), 10000);
+  private obtenerGeolocalizacion(): Promise<{ lat: number; lon: number; precision: string }> {
+    const defecto = { lat: -33.4489, lon: -70.6693, precision: 'default' };
+    return new Promise(resolve => {
+      if (!navigator.geolocation) { resolve(defecto); return; }
+      const t = setTimeout(() => resolve(defecto), 10000);
       navigator.geolocation.getCurrentPosition(
-        (position) => {
-          clearTimeout(timeoutId);
-          resolve({ latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy });
-        },
-        () => { clearTimeout(timeoutId); resolve(null); },
+        p => { clearTimeout(t); resolve({ lat: p.coords.latitude, lon: p.coords.longitude, precision: p.coords.accuracy < 100 ? 'gps-high' : 'gps-medium' }); },
+        () => { clearTimeout(t); resolve(defecto); },
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
       );
     });
