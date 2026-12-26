@@ -1,23 +1,89 @@
-.styled-table { border-collapse: collapse; margin: auto; font-size: 1em; font-family: sans-serif; min-width: 450px; box-shadow: 0 0 20px rgba(0, 0, 0, 0.15); }
+/* Gastos · usa el sistema visual compartido (shared/estilos/ui-base.css); aquí solo lo propio */
+.topbar-right { display: flex; align-items: center; gap: 8px; }
 
-.styled-table thead tr { background-color: #980081; color: #ffffff; text-align: middle; }
+/* KPIs */
+.kpi-cargando { display: flex; align-items: center; height: 34px; }
+.estado {
+  display: inline-flex; align-items: center; align-self: flex-start; height: 22px; padding: 0 9px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 600; white-space: nowrap;
+}
+.estado.ganancia { background: var(--green-50); color: var(--green); }
+.estado.perdida { background: var(--red-50); color: var(--red); }
+.estado.equilibrado { background: var(--bg); color: var(--muted); }
+.kpi-resultado.ganancia .kpi-value { color: var(--green); }
+.kpi-resultado.perdida .kpi-value { color: var(--red); }
 
-.styled-table th, .styled-table td { padding: 12px 15px; }
+.medios { display: grid; gap: 3px; font-size: 13px; color: var(--muted); margin-top: 2px; }
+.medios span { display: flex; align-items: center; gap: 6px; }
+.medios b { margin-left: auto; color: var(--text); font-variant-numeric: tabular-nums; }
+.dot { width: 9px; height: 9px; border-radius: 50%; }
+.dot.efectivo, .barra-medios .efectivo { background: #10b981; }
+.dot.tarjeta, .barra-medios .tarjeta { background: #0ea5e9; }
+.dot.otros, .barra-medios .otros { background: #a78bfa; }
+.barra-medios { display: flex; height: 6px; border-radius: 999px; overflow: hidden; background: var(--bg); margin-top: 4px; }
 
-.styled-table tbody tr { border-bottom: 1px solid #dddddd; } .styled-table tbody tr:nth-of-type(even) { background-color: #f3f3f3; } .styled-table tbody tr:last-of-type { border-bottom: 2px solid #009879; }
+/* Comparativa */
+.panel-acciones { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.periodo-nav { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; }
+.periodo-nav span { min-width: 150px; text-align: center; }
+.segmentos { display: inline-flex; gap: 4px; padding: 3px; background: var(--bg); border-radius: 11px; }
+.segmentos button {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--muted); font-family: inherit; font-weight: 500; font-size: 13px; cursor: pointer; transition: all .15s;
+}
+.segmentos button mat-icon { font-size: 17px; width: 17px; height: 17px; }
+.segmentos button:hover { color: var(--text); }
+.segmentos button.activo { background: #fff; color: var(--primary); box-shadow: 0 1px 3px rgba(15, 23, 42, .12); }
 
-/* Estilos para el iframe de gastos */
-.iframe-container {
-  width: 100%;
-  height: 800px;
-  margin: 10px 0;
-  border: 1px solid #ddd;
-  border-radius: 5px;
-  overflow: hidden;
+.panel-body > .alert { margin-bottom: 14px; }
+.resumen-periodo {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.4fr);
+  border: 1px solid var(--border); border-radius: 12px; margin-bottom: 14px;
+}
+.resumen-periodo > div { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; border-right: 1px solid var(--border); }
+.resumen-periodo > div:last-child { border-right: 0; }
+.resumen-periodo span { font-size: 12px; color: var(--muted); }
+.resumen-periodo strong { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.conteo-meses div { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.leyenda { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+.leyenda > span { display: inline-flex; align-items: center; gap: 6px; }
+.leyenda i { width: 12px; height: 12px; border-radius: 3px; }
+.leyenda .pista { margin-left: auto; font-size: 12px; }
+.leyenda .pista mat-icon { font-size: 16px; width: 16px; height: 16px; }
+.chart-box ::ng-deep .bar, .chart-box ::ng-deep .circle { cursor: pointer; }
+.chart-box ::ng-deep .grid-panel.odd rect { fill: rgba(29, 78, 216, .04); }
+.tooltip-series { display: grid; gap: 2px; text-align: left; }
+
+.mes-detalle {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; padding: 10px 14px;
+  background: #f8fafc; border: 1px solid var(--border); border-radius: 10px; font-size: 13.5px;
 }
 
-.iframe-container iframe {
-  border: none;
-  width: 100%;
-  height: 100%;
+/* Tabla de gastos */
+.table td.nombre { font-weight: 500; }
+.table td.nota { max-width: 360px; white-space: normal; }
+.table .strong { font-weight: 700; }
+.alert.margen { margin: 0 20px 14px; }
+.total-pie b { color: var(--text); font-size: 16px; margin-left: 6px; }
+textarea {
+  width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; resize: vertical;
+  font-family: inherit; font-size: 14px; color: var(--text); outline: none; transition: border-color .15s, box-shadow .15s;
+}
+textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(79, 70, 229, .15); }
+.modal-body .alert { margin-top: 14px; }
+
+@media (max-width: 1024px) {
+  .resumen-periodo { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .resumen-periodo > div:nth-child(2) { border-right: 0; }
+  .resumen-periodo > div:nth-child(-n+2) { border-bottom: 1px solid var(--border); }
+}
+@media (max-width: 720px) {
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .kpi { padding: 14px 16px; }
+  .kpi .kpi-icon { display: none; }
+  .kpi-medios { grid-column: 1 / -1; }
+  .resumen-periodo { grid-template-columns: 1fr; }
+  .resumen-periodo > div { border-right: 0; border-bottom: 1px solid var(--border); }
+  .leyenda .pista { display: none; }
 }

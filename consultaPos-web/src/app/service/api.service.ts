@@ -162,6 +162,26 @@ export class ApiService {
     return this.getEstadisticasVentasMes(fecha);
   }
 
+  // ---------- Gastos (ms-gastos, publicado por el nginx del front en /api/gastos) ----------
+  /** Gastos de un mes: { mes, gastos: [...], cantidad, total } */
+  public getGastosMes(mes: string): Observable<any>{
+    return this.http.get<any>(`${this.baseUrl}/gastos`, { params: { mes } });
+  }
+
+  /** Total y cantidad por mes entre desde y hasta (YYYY-MM): { meses: [...], primer_mes } */
+  public getGastosResumenMensual(desde: string, hasta: string): Observable<any>{
+    return this.http.get<any>(`${this.baseUrl}/gastos/resumen-mensual`, { params: { desde, hasta } });
+  }
+
+  /** { nombregasto, total, items?, nota? } → 201 { gasto, mensaje } */
+  public agregarGasto(gasto: any): Observable<any>{
+    return this.http.post<any>(`${this.baseUrl}/gastos`, gasto);
+  }
+
+  public eliminarGasto(idgasto: number): Observable<any>{
+    return this.http.delete<any>(`${this.baseUrl}/gastos/${idgasto}`);
+  }
+
   public getVentasDia(fecha: string): Observable<any>{
     return this.getDataConsultaVentas(fecha);
   }
