@@ -41,21 +41,8 @@ export class ApiService {
   private urlApiEstadVentasMesProd2 = this.baseUrl +'/productos/cons-estadis-mensual-masvendido-monto/';
 
 
-  // URLs para los nuevos nodos T163, T221, T77, T26
-  private urlconsultaMeas = this.baseUrl +'/energia/consultar-estadistica/';
-  private urlconsultaMeasHora = this.baseUrl +'/energia/consultar-measures/'; // Nuevo: múltiples mediciones por hora
-  private urlconsultaMeasMes = this.baseUrl +'/energia/consultar-consumo-mes/';
-  private urlconsultMultiMeasMes = this.baseUrl +'/energia/consultar-consumo-mes2/';
-  private urlconsultaPowerNodo = this.baseUrl +'/energia/consultar-power/';
   private urlconsultaImagenCliente = this.baseUrl +'/productos/consultar-imagencli';
   
-  // URLs para temperatura
-  private urlTemperaturaUltimas = this.baseUrl + '/energia/temperatura/ultimas/';
-  private urlTemperaturaDia = this.baseUrl + '/energia/temperatura/';
-
-  // Lista de nodos disponibles
-  nodos: string[] = ['T163', 'T221', 'T77', 'T26'];
-
   private urlconsultaCostos = this.baseUrl +'/productos/consultar-costos/';
   private urlAbonosTransbank = this.baseUrl +'/abonos/transbank/';
   private urlagregarCostos = this.baseUrl +'/productos/agregar-costos';
@@ -110,35 +97,6 @@ export class ApiService {
 
   public getEstadisticasVentasMesProd2(sfecha): Observable<any>{
     return this.http.get<any>(this.urlApiEstadVentasMesProd2 + sfecha );
-  }
-
-  public getDataConsultaMeas(nodo: string, sfecha: string): Observable<any>{
-    return this.http.get<any>(this.urlconsultaMeas + nodo + '/' + sfecha);
-  }
-
-  // Nuevo método para obtener múltiples mediciones por hora del día
-  public getDataConsultaMeasHora(nodo: string, sfecha: string): Observable<any>{
-    return this.http.get<any>(this.urlconsultaMeasHora + nodo + '/' + sfecha);
-  }
-
-  public getDataConsultaMeasMes(nodo: string, sfecha: string): Observable<any>{
-    return this.http.get<any>(this.urlconsultaMeasMes + nodo + '/' + sfecha);
-  }
-
-  public getDataConsultaMultiMeasMes(nodo: string, sfecha: string): Observable<any>{
-    return this.http.get<any>(this.urlconsultMultiMeasMes + nodo + '/' + sfecha);
-  }
-
-  // Nuevo método para obtener el valor de power actual de un nodo
-  public getPowerNodo(nodo: string): Observable<any>{
-    // Usar consultar-estadistica con la fecha actual
-    const today = new Date();
-    const year = today.getFullYear().toString(); // 4 dígitos: 2025
-    const month = (today.getMonth() + 1).toString().padStart(2, '0');
-    const day = today.getDate().toString().padStart(2, '0');
-    const fechaStr = `${year}-${month}-${day}`; // Formato: 2025-12-15
-    
-    return this.http.get<any>(`${this.urlconsultaMeas}${nodo}/${fechaStr}`);
   }
 
   public getDataConsultaImagenCliente(): Observable<any>{
@@ -312,22 +270,25 @@ export class ApiService {
 
   // ==================== MÉTODOS DE TEMPERATURA ====================
   
-  /**
-   * Obtiene las últimas N mediciones de temperatura de un nodo
-   * @param nombrenodo Nombre del nodo (ej: T110)
-   * @param limit Cantidad de mediciones a obtener (default: 10)
-   */
-  public getTemperaturaUltimas(nombrenodo: string, limit: number = 10): Observable<any>{
-    return this.http.get<any>(`${this.urlTemperaturaUltimas}${nombrenodo}?limit=${limit}`);
+  // ---------- Energía (energia-colector en Laja, publicado por el nginx del front en /api/energia) ----------
+  /** Estado actual de cada medidor: potencia, voltaje, kWh de hoy y de ayer */
+  public getEnergiaActual(): Observable<any>{
+    return this.http.get<any>(`${this.baseUrl}/energia/actual`);
   }
 
-  /**
-   * Obtiene todas las temperaturas de un día específico
-   * @param nombrenodo Nombre del nodo (ej: T110)
-   * @param fecha Fecha en formato yyyy-MM-dd (ej: 2025-12-28)
-   */
-  public getTemperaturaDia(nombrenodo: string, fecha: string): Observable<any>{
-    return this.http.get<any>(`${this.urlTemperaturaDia}${nombrenodo}/${fecha}`);
+  /** Potencia promedio por intervalo de las últimas `horas` (≈288 puntos por medidor) */
+  public getEnergiaSerie(horas: number): Observable<any>{
+    return this.http.get<any>(`${this.baseUrl}/energia/serie`, { params: { horas: String(horas) } });
+  }
+
+  /** kWh por día y medidor del mes 'YYYY-MM' */
+  public getEnergiaDiario(mes: string): Observable<any>{
+    return this.http.get<any>(`${this.baseUrl}/energia/diario`, { params: { mes } });
+  }
+
+  /** kWh por mes y medidor entre 'YYYY-MM' y 'YYYY-MM' */
+  public getEnergiaMensual(desde: string, hasta: string): Observable<any>{
+    return this.http.get<any>(`${this.baseUrl}/energia/mensual`, { params: { desde, hasta } });
   }
 
 }

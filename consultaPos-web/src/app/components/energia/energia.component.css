@@ -1,50 +1,78 @@
-:host {
-  display: block;
-  min-height: 100%;
-  background: #edf3f0;
+/* Energía · usa el sistema visual compartido (shared/estilos/ui-base.css); aquí solo lo propio */
+.topbar-right { display: flex; align-items: center; gap: 8px; }
+
+.en-vivo { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.en-vivo i { width: 9px; height: 9px; border-radius: 50%; background: #10b981; box-shadow: 0 0 0 0 rgba(16, 185, 129, .5); animation: latido 2s infinite; }
+@keyframes latido {
+  0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, .5); }
+  70% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
 }
 
-.energy-dashboard {
-  max-width: 1600px;
-  margin: 0 auto;
-  padding: 6px 24px 24px;
-}
+.kpi-cargando { display: flex; align-items: center; height: 34px; }
+.kpi-value.nombre { font-size: 20px; line-height: 34px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.grafana-frame {
-  min-height: 720px;
-  margin-top: 18px;
-  overflow: hidden;
-  border: 1px solid #c5d5cf;
-  border-radius: 8px;
-  background: #ffffff;
-  box-shadow: 0 10px 24px rgba(24, 68, 59, 0.12);
+/* Tarjetas de medidores */
+.medidores { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+.medidor {
+  display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid var(--border); border-radius: 12px;
+  background: #fff; transition: box-shadow .15s, transform .15s;
 }
+.medidor:hover { box-shadow: 0 6px 18px rgba(15, 23, 42, .08); transform: translateY(-1px); }
+.medidor.apagado { background: #f8fafc; }
+.medidor.apagado .potencia { color: var(--muted); }
+.medidor header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.medidor .nombre { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14.5px; min-width: 0; }
+.medidor .nombre i, td.nombre i { flex: none; width: 10px; height: 10px; border-radius: 3px; }
+.potencia { font-size: 30px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.barra { height: 6px; border-radius: 999px; background: var(--bg); overflow: hidden; }
+.barra i { display: block; height: 100%; border-radius: 999px; transition: width .4s ease; }
+.medidor dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; margin: 2px 0 0; font-size: 12.5px; }
+.medidor dl div { display: flex; justify-content: space-between; gap: 6px; }
+.medidor dt { color: var(--muted); }
+.medidor dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.medidor dl .ancho { grid-column: 1 / -1; }
+.medidor footer { font-size: 12px; border-top: 1px solid #f1f5f9; padding-top: 8px; }
 
-.grafana-frame iframe {
-  display: block;
-  width: 100%;
-  height: 78vh;
-  min-height: 720px;
-  border: 0;
+/* Selectores */
+.segmentos { display: inline-flex; gap: 4px; padding: 3px; background: var(--bg); border-radius: 11px; }
+.segmentos button {
+  height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--muted);
+  font-family: inherit; font-weight: 500; font-size: 13px; cursor: pointer; transition: all .15s;
 }
+.segmentos button:hover { color: var(--text); }
+.segmentos button.activo { background: #fff; color: var(--primary); box-shadow: 0 1px 3px rgba(15, 23, 42, .12); }
 
-.grafana-frame + .grafana-frame {
-  margin-top: 0;
-}
+/* Gráficos */
+.panel-body > .alert { margin-bottom: 14px; }
+.leyenda { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+.leyenda > span { display: inline-flex; align-items: center; gap: 6px; }
+.leyenda i { width: 12px; height: 12px; border-radius: 3px; }
+.leyenda .pista { margin-left: auto; font-size: 12px; }
+.chart-box.bajo { height: 320px; }
+.chart-box ::ng-deep .grid-panel.odd rect { fill: rgba(29, 78, 216, .04); }
+/* ngx-charts gira -45° las etiquetas de barras verticales: horizontales y centradas, como en ventas */
+.chart-box ::ng-deep .textDataLabel { font-size: 11px; font-weight: 600; fill: #334155; transform: none; text-anchor: middle; }
+.tooltip-series { display: grid; gap: 3px; text-align: left; padding: 2px 0; }
+.tooltip-series .punto { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
 
-.grafana-gauges,
-.grafana-gauges iframe {
-  min-height: 0;
-}
+/* Reparto del mes */
+.reparto { margin-top: 18px; border: 1px solid var(--border); border-radius: 12px; }
+.reparto .table th:first-child, .reparto .table td:first-child { padding-left: 16px; }
+td.nombre { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+.part { display: flex; align-items: center; gap: 10px; min-width: 160px; }
+.part .barra { flex: 1; height: 8px; }
+.part span { width: 42px; text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+.reparto tfoot td { padding: 10px 14px; font-weight: 700; background: #f8fafc; border-top: 1px solid var(--border); }
+.reparto tfoot td:first-child { padding-left: 16px; }
 
-/* 64px de toolbar + 36px de padding del contenedor */
-.grafana-gauges iframe {
-  height: calc(100vh - 100px);
-  min-height: 500px;
-}
-
-@media (max-width: 700px) {
-  .energy-dashboard {
-    padding: 6px 16px 16px;
-  }
+@media (max-width: 720px) {
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .kpi { padding: 14px 16px; }
+  .kpi .kpi-icon { display: none; }
+  .kpi-value { font-size: 22px; }
+  .leyenda .pista, .pista-mes { display: none; }
+  .chart-box { height: 300px; }
+  .chart-box.bajo { height: 260px; }
+  .potencia { font-size: 26px; }
 }
