@@ -122,7 +122,8 @@
         <div class="chart-box" *ngIf="comparativa.length; else cargandoGrafico">
           <ngx-charts-bar-vertical-2d *ngIf="vista === 'barras'"
             [scheme]="esquema" [customColors]="coloresSeries" [results]="datosBarras"
-            [xAxis]="true" [yAxis]="true" [legend]="false" [showDataLabel]="false"
+            [xAxis]="true" [yAxis]="true" [legend]="false"
+            [showDataLabel]="!pantallaAngosta" [dataLabelFormatting]="fmtCorto"
             [roundEdges]="false" [barPadding]="2" [groupPadding]="12"
             [yAxisTickFormatting]="fmtEje" (select)="seleccionarMesDelGrafico($event)">
             <ng-template #tooltipTemplate let-model="model">
@@ -133,22 +134,31 @@
               </span>
             </ng-template>
           </ngx-charts-bar-vertical-2d>
-          <ngx-charts-line-chart *ngIf="vista === 'lineas'"
-            [scheme]="esquema" [customColors]="coloresSeries" [results]="datosLineas"
-            [xAxis]="true" [yAxis]="true" [legend]="false" [autoScale]="false"
-            [yAxisTickFormatting]="fmtEje" [referenceLines]="[{ name: '0', value: 0 }]" [showRefLines]="true"
-            (select)="seleccionarMesDelGrafico($event)">
-            <ng-template #tooltipTemplate let-model="model">
-              <span class="tooltip-label">{{ mesDeEtiqueta(model.name)?.nombre }} · {{ model.series }}</span>
-              <span class="tooltip-val">{{ monto(model.value) }}</span>
-            </ng-template>
-            <ng-template #seriesTooltipTemplate let-model="model">
-              <div class="tooltip-series">
-                <span class="tooltip-label">{{ mesDeEtiqueta(model[0]?.name)?.nombre }}</span>
-                <span *ngFor="let s of model" class="tooltip-label">{{ s.series }}: <b>{{ monto(s.value) }}</b></span>
-              </div>
-            </ng-template>
-          </ngx-charts-line-chart>
+          <!-- Líneas: SVG propio para mostrar el monto de cada punto (ngx-charts no lo permite) -->
+          <div class="lineas-caja" #cajaLineas *ngIf="vista === 'lineas'">
+            <svg *ngIf="lineas as g" [attr.width]="g.ancho" [attr.height]="g.alto" class="lineas-svg" role="img"
+                 aria-label="Ventas, gastos y resultado por mes">
+              <!-- mes seleccionado y franjas para hacer clic -->
+              <rect *ngFor="let m of g.meses" class="franja" [class.sel]="m.seleccionado"
+                    [attr.x]="m.x - g.banda / 2" [attr.y]="g.arriba" [attr.width]="g.banda" [attr.height]="g.alto - g.arriba - g.abajo"
+                    (click)="seleccionarMesPorEtiqueta(m.etiqueta)"><title>{{ mesDeEtiqueta(m.etiqueta)?.nombre }}</title></rect>
+              <g class="eje-y">
+                <ng-container *ngFor="let t of g.ejeY">
+                  <line [attr.x1]="g.izq" [attr.x2]="g.ancho - g.der" [attr.y1]="t.y" [attr.y2]="t.y"></line>
+                  <text [attr.x]="g.izq - 8" [attr.y]="t.y + 4" text-anchor="end">{{ t.texto }}</text>
+                </ng-container>
+              </g>
+              <line class="cero" [attr.x1]="g.izq" [attr.x2]="g.ancho - g.der" [attr.y1]="g.ceroY" [attr.y2]="g.ceroY"></line>
+              <text *ngFor="let m of g.meses" class="eje-x" [class.sel]="m.seleccionado" [attr.x]="m.x" [attr.y]="g.alto - 8" text-anchor="middle">{{ m.texto }}</text>
+              <g *ngFor="let s of g.series; trackBy: trackSerie">
+                <polyline [attr.points]="s.puntos" [attr.stroke]="s.color" class="linea"></polyline>
+                <g *ngFor="let c of s.circulos" class="punto" (click)="seleccionarMesPorEtiqueta(c.etiqueta)">
+                  <circle [attr.cx]="c.x" [attr.cy]="c.y" r="4" [attr.fill]="s.color"><title>{{ mesDeEtiqueta(c.etiqueta)?.nombre }} · {{ s.nombre }}: {{ monto(c.valor) }}</title></circle>
+                  <text *ngIf="c.texto" [attr.x]="c.x" [attr.y]="c.y + c.ty" text-anchor="middle" [attr.fill]="s.color" class="monto">{{ c.texto }}</text>
+                </g>
+              </g>
+            </svg>
+          </div>
         </div>
         <ng-template #cargandoGrafico>
           <div class="empty" *ngIf="cargandoComparativa"><span class="spinner dark"></span><p>Cargando comparativa…</p></div>
