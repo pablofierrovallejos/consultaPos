@@ -103,6 +103,49 @@ export class GastosComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.cargarTodo();
+    this.registrarAuditoriaConsultaGastos();
+  }
+
+  /** Auditoría de acceso, igual que antes de la migración (módulo /gastos, "Consulta Gastos") */
+  private async registrarAuditoriaConsultaGastos(): Promise<void> {
+    try {
+      const geo = await this.obtenerGeolocalizacion();
+      this.api.registrarAuditoria({
+        hostorigen: 'localhost',
+        modulo: '/gastos',
+        accionrealizada: 'Consulta Gastos',
+        usuario: 'hp',
+        detalles: `Acceso al módulo de gastos | Mes: ${this.nombreMes} | Precisión: ${geo.precision}`,
+        dataprocesada: JSON.stringify({
+          fecha_acceso: new Date().toISOString(),
+          url: window.location.href,
+          mes_consulta: this.nombreMes,
+          fecha_consulta: this.fechaIso(new Date()),
+          geolocalizacion: { precision: geo.precision, isp: 'Desconocido' }
+        }),
+        latitud: geo.lat,
+        longitud: geo.lon,
+        ciudad: 'Desconocida',
+        region: 'Desconocida',
+        pais: 'Chile'
+      }).subscribe({ error: e => console.warn('Auditoría gastos no registrada:', e) });
+    } catch (e) {
+      console.warn('Auditoría gastos no registrada:', e);
+    }
+  }
+
+  /** GPS si el navegador lo permite (máx. 10 s); si no, coordenadas por defecto */
+  private obtenerGeolocalizacion(): Promise<{ lat: number; lon: number; precision: string }> {
+    const defecto = { lat: -33.4489, lon: -70.6693, precision: 'low' };
+    return new Promise(resolve => {
+      if (!navigator.geolocation) { resolve(defecto); return; }
+      const t = setTimeout(() => resolve(defecto), 10000);
+      navigator.geolocation.getCurrentPosition(
+        p => { clearTimeout(t); resolve({ lat: p.coords.latitude, lon: p.coords.longitude, precision: p.coords.accuracy < 100 ? 'high' : 'medium' }); },
+        () => { clearTimeout(t); resolve(defecto); },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
+    });
   }
 
   ngOnDestroy(): void {
