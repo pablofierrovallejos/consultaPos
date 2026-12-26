@@ -18,6 +18,7 @@ interface Gasto {
 interface ResumenVentas { total: number; efectivo: number; tarjeta: number; otros: number; cantidad: number; }
 
 type Estado = 'ganancia' | 'perdida' | 'equilibrado';
+type Vista = 'barras' | 'lineas' | 'ganancia';
 
 /** Gráfico de líneas propio (SVG): ngx-charts no permite montos sobre los puntos */
 interface PuntoLinea { x: number; y: number; valor: number; etiqueta: string; texto: string; ty: number; }
@@ -83,8 +84,13 @@ export class GastosComponent implements OnInit, OnDestroy {
   primerMesConGastos: string | null = null;
   cargandoComparativa = false;
   errorComparativa = '';
-  vista: 'barras' | 'lineas' = (localStorage.getItem(VISTA_KEY) as any) === 'lineas' ? 'lineas' : 'barras';
+  vista: Vista = (['barras', 'lineas', 'ganancia'] as Vista[]).includes(localStorage.getItem(VISTA_KEY) as Vista)
+    ? localStorage.getItem(VISTA_KEY) as Vista : 'barras';
   datosBarras: any[] = [];
+  /** Vista "Ganancia": una barra por mes con el resultado; verde si ganó, rojo si perdió */
+  datosGanancia: any[] = [];
+  coloresGanancia: { name: string; value: string }[] = [];
+  esquemaGanancia: Color = { name: 'ganancia', selectable: true, group: ScaleType.Ordinal, domain: ['#059669'] };
   lineas: GraficoLineas | null = null;
   /** Pantalla angosta (celular): sin montos en las 24 barras, que no caben */
   pantallaAngosta = window.matchMedia('(max-width: 720px)').matches;
@@ -241,7 +247,7 @@ export class GastosComponent implements OnInit, OnDestroy {
     }
   }
 
-  cambiarVista(v: 'barras' | 'lineas'): void {
+  cambiarVista(v: Vista): void {
     this.vista = v;
     localStorage.setItem(VISTA_KEY, v);
   }
@@ -383,6 +389,8 @@ export class GastosComponent implements OnInit, OnDestroy {
       name: m.etiqueta,
       series: [{ name: 'Ventas', value: m.ventas }, { name: 'Gastos', value: m.gastos }]
     }));
+    this.datosGanancia = this.comparativa.map(m => ({ name: m.etiqueta, value: m.resultado }));
+    this.coloresGanancia = this.comparativa.map(m => ({ name: m.etiqueta, value: m.resultado < 0 ? '#dc2626' : '#059669' }));
     this.armarLineas();
   }
 
