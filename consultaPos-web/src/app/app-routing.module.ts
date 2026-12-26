@@ -4,7 +4,6 @@ import { HomeComponent } from './home/home.component';
 import { ClientesComponent } from './components/clientes/clientes.component'; // Add this import
 import { EnergiaComponent } from './components/energia/energia.component'; // Add this import
 import { ProductosComponent } from './components/productos/productos.component'; // Add this import
-import { IngresoventaComponent } from './components/ingresoventa/ingresoventa.component'; // Add this import
 import { GastosComponent } from './components/gastos/gastos.component'; // Add this import
 import { ConciliacionComponent } from './components/conciliacion/conciliacion.component'; // Add this import
 import { ProductosVendingComponent } from './components/productos-vending/productos-vending.component'; // Add this import
@@ -15,7 +14,8 @@ const routes: Routes = [
   { path: 'energia', component: EnergiaComponent },
   { path: 'productos', component: ProductosComponent },
   { path: 'productos-vending', component: ProductosVendingComponent },
-  { path: 'ingresoventa', component: IngresoventaComponent },
+  // Nueva venta no tiene página propia: se ingresa con el botón "Nueva venta" del panel de ventas
+  { path: 'ingresoventa', redirectTo: '', pathMatch: 'full' },
   { path: 'gastos', component: GastosComponent },
   { path: 'conciliacion', component: ConciliacionComponent },
 ];

@@ -52,8 +52,8 @@
 <!-- ================= PANEL (autenticado) ================= -->
 <div *ngIf="isAuthenticated" class="shell">
 
-  <!-- Menú superior compartido (shared/topbar): "Ventas" abre el panel flotante de nueva venta -->
-  <app-topbar (nuevaVenta)="iraventas()">
+  <!-- Menú superior compartido (shared/topbar). Nueva venta: solo el botón flotante "Nueva venta" -->
+  <app-topbar>
     <div derecha class="topbar-right">
       <span class="chip chip-sound" *ngIf="showAudioHint" title="Haga clic en cualquier parte para activar el sonido de las notificaciones">
         <mat-icon>volume_off</mat-icon><span>Clic para activar sonido</span>
@@ -584,7 +584,7 @@
 <!-- ================= PANEL: NUEVA VENTA (formulario flotante) ================= -->
 <!-- No se cierra al hacer clic fuera para no perder una venta a medio ingresar: X o Esc (con confirmación) -->
 <div *ngIf="mostrarIngresoVenta" class="overlay overlay-venta">
-  <app-ingresoventa [modal]="true" (cerrar)="cerrarIngresoVenta()" (guardada)="onVentaGuardada()"></app-ingresoventa>
+  <app-ingresoventa (cerrar)="cerrarIngresoVenta()" (guardada)="onVentaGuardada()"></app-ingresoventa>
 </div>
 
 <!-- ================= MODAL: EDITAR VENTA ================= -->

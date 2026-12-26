@@ -1,6 +1,6 @@
-<!-- Ingreso manual de ventas. En el home se abre como panel flotante ([modal]="true");
-     en /ingresoventa se muestra como página con el mismo panel centrado. -->
-<div class="pagina" [class.es-modal]="modal">
+<!-- Ingreso manual de ventas: panel flotante del panel de ventas (botón "Nueva venta").
+     No tiene página propia: /ingresoventa redirige al panel de ventas. -->
+<div class="pagina">
   <section class="panel-venta" role="dialog" aria-modal="true" aria-labelledby="titulo-venta">
 
     <!-- Encabezado -->
@@ -10,9 +10,8 @@
         <h2 id="titulo-venta">Nueva venta</h2>
         <p>Ingreso manual · se registra como «INGRESO MANUAL»</p>
       </div>
-      <button type="button" class="icon-btn" (click)="volverHome()" [disabled]="guardando"
-              [attr.aria-label]="modal ? 'Cerrar' : 'Volver al panel'" [title]="modal ? 'Cerrar (Esc)' : 'Volver al panel'">
-        <mat-icon>{{ modal ? 'close' : 'arrow_back' }}</mat-icon>
+      <button type="button" class="icon-btn" (click)="volverHome()" [disabled]="guardando" aria-label="Cerrar" title="Cerrar (Esc)">
+        <mat-icon>close</mat-icon>
       </button>
     </header>
 
