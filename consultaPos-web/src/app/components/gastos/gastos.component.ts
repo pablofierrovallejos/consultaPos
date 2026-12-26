@@ -1,4 +1,4 @@
-import { Component, HostListener, OnDestroy, OnInit } from '@angular/core';
+import { Component, ElementRef, HostListener, NgZone, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { forkJoin, Observable, of, Subscription } from 'rxjs';
 import { catchError, map } from 'rxjs/operators';
 import { Color, ScaleType } from '@swimlane/ngx-charts';
@@ -18,6 +18,17 @@ interface Gasto {
 interface ResumenVentas { total: number; efectivo: number; tarjeta: number; otros: number; cantidad: number; }
 
 type Estado = 'ganancia' | 'perdida' | 'equilibrado';
+
+/** Gráfico de líneas propio (SVG): ngx-charts no permite montos sobre los puntos */
+interface PuntoLinea { x: number; y: number; valor: number; etiqueta: string; texto: string; ty: number; }
+interface SerieLinea { nombre: string; color: string; puntos: string; circulos: PuntoLinea[]; }
+interface GraficoLineas {
+  ancho: number; alto: number;
+  ejeY: { y: number; texto: string }[];
+  meses: { x: number; etiqueta: string; texto: string; seleccionado: boolean }[];
+  series: SerieLinea[];
+  ceroY: number; banda: number; izq: number; der: number; arriba: number; abajo: number;
+}
 
 /** Un mes de la comparativa ventas vs gastos */
 interface MesComparado {
@@ -74,7 +85,25 @@ export class GastosComponent implements OnInit, OnDestroy {
   errorComparativa = '';
   vista: 'barras' | 'lineas' = (localStorage.getItem(VISTA_KEY) as any) === 'lineas' ? 'lineas' : 'barras';
   datosBarras: any[] = [];
-  datosLineas: any[] = [];
+  lineas: GraficoLineas | null = null;
+  /** Pantalla angosta (celular): sin montos en las 24 barras, que no caben */
+  pantallaAngosta = window.matchMedia('(max-width: 720px)').matches;
+  private medida = { ancho: 0, alto: 0 };
+  private observador?: ResizeObserver;
+
+  /** Caja del gráfico de líneas: se mide para dibujar el SVG en píxeles reales (texto nítido) */
+  @ViewChild('cajaLineas') set cajaLineas(el: ElementRef<HTMLElement> | undefined) {
+    this.observador?.disconnect();
+    if (!el) { return; }
+    this.observador = new ResizeObserver(([e]) => this.zona.run(() => {
+      const { width, height } = e.contentRect;
+      if (Math.abs(width - this.medida.ancho) > 1 || Math.abs(height - this.medida.alto) > 1) {
+        this.medida = { ancho: width, alto: height };
+        this.armarLineas();
+      }
+    }));
+    this.observador.observe(el.nativeElement);
+  }
   coloresSeries: { name: string; value: string }[] = [
     { name: 'Ventas', value: '#1d4ed8' },
     { name: 'Gastos', value: '#f97316' },
@@ -99,7 +128,7 @@ export class GastosComponent implements OnInit, OnDestroy {
   private subs: Subscription[] = [];
   private cacheVentasAnio = new Map<number, number[]>();
 
-  constructor(private api: ApiService) {}
+  constructor(private api: ApiService, private zona: NgZone) {}
 
   ngOnInit(): void {
     this.cargarTodo();
@@ -151,7 +180,11 @@ export class GastosComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.subs.forEach(s => s.unsubscribe());
     clearTimeout(this.avisoTimer);
+    this.observador?.disconnect();
   }
+
+  @HostListener('window:resize')
+  onResize(): void { this.pantallaAngosta = window.matchMedia('(max-width: 720px)').matches; }
 
   @HostListener('document:keydown.escape')
   onEscape(): void {
@@ -350,12 +383,68 @@ export class GastosComponent implements OnInit, OnDestroy {
       name: m.etiqueta,
       series: [{ name: 'Ventas', value: m.ventas }, { name: 'Gastos', value: m.gastos }]
     }));
-    this.datosLineas = [
-      { name: 'Ventas', series: this.comparativa.map(m => ({ name: m.etiqueta, value: m.ventas })) },
-      { name: 'Gastos', series: this.comparativa.map(m => ({ name: m.etiqueta, value: m.gastos })) },
-      { name: 'Resultado', series: this.comparativa.map(m => ({ name: m.etiqueta, value: m.resultado })) }
-    ];
+    this.armarLineas();
   }
+
+  /** Calcula el SVG del gráfico de líneas (escalas, puntos y posición de cada monto) */
+  armarLineas(): void {
+    const { ancho, alto } = this.medida;
+    if (!this.comparativa.length || ancho < 200 || alto < 150) { this.lineas = null; return; }
+    const izq = 58, der = 16, arriba = 22, abajo = 30;
+    const series = [
+      { nombre: 'Ventas', color: '#1d4ed8', valores: this.comparativa.map(m => m.ventas) },
+      { nombre: 'Gastos', color: '#f97316', valores: this.comparativa.map(m => m.gastos) },
+      { nombre: 'Resultado', color: '#059669', valores: this.comparativa.map(m => m.resultado) }
+    ];
+    const todos = series.flatMap(s => s.valores);
+    const paso = this.pasoEje(Math.max(...todos, 1) - Math.min(...todos, 0));
+    const minimo = Math.floor(Math.min(0, ...todos) / paso) * paso;
+    const maximo = Math.ceil(Math.max(...todos, 1) * 1.08 / paso) * paso;
+    const alturaUtil = alto - arriba - abajo;
+    const y = (v: number) => arriba + (maximo - v) / (maximo - minimo) * alturaUtil;
+    const banda = (ancho - izq - der) / this.comparativa.length;
+    const x = (i: number) => izq + banda * (i + 0.5);
+    const ejeY: { y: number; texto: string }[] = [];
+    for (let v = minimo; v <= maximo + 1e-6; v += paso) { ejeY.push({ y: y(v), texto: this.fmtEje(v) }); }
+
+    // Posición de los montos: en cada mes, el valor más alto arriba de su punto y el más bajo abajo
+    const lineasSvg: SerieLinea[] = series.map(s => ({
+      nombre: s.nombre, color: s.color,
+      puntos: s.valores.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' '),
+      circulos: s.valores.map((v, i) => ({ x: x(i), y: y(v), valor: v, etiqueta: this.comparativa[i].etiqueta,
+                                           texto: this.fmtCorto(v), ty: -9 }))
+    }));
+    // Poco espacio por mes (celular): solo los montos del mes seleccionado y meses alternados en el eje
+    const compacto = banda < 52;
+    const sel = this.comparativa.findIndex(m => m.clave === this.claveMes(this.mes));
+    if (compacto) {
+      lineasSvg.forEach(s => s.circulos.forEach((c, i) => { if (i !== sel) { c.texto = ''; } }));
+    }
+    this.comparativa.forEach((_, i) => {
+      const orden = lineasSvg.map(s => s.circulos[i]).sort((a, b) => a.y - b.y);   // de arriba hacia abajo
+      orden[orden.length - 1].ty = 17;                                               // el más bajo: debajo
+      if (orden.length > 2 && orden[1].y - orden[0].y < 14) { orden[1].ty = 17; }    // medio muy cerca del alto
+    });
+    this.lineas = {
+      ancho, alto, ejeY, series: lineasSvg, ceroY: y(0), banda, izq, der, arriba, abajo,
+      meses: this.comparativa.map((m, i) => ({
+        x: x(i), etiqueta: m.etiqueta, seleccionado: i === sel,
+        texto: !compacto ? m.etiqueta : (i === sel || (i % 2 === (this.comparativa.length - 1) % 2 && Math.abs(i - sel) > 1)) ? m.etiqueta.split(' ')[0] : ''
+      }))
+    };
+  }
+
+  private pasoEje(rango: number): number {
+    const bruto = rango / 5;
+    const pot = Math.pow(10, Math.floor(Math.log10(bruto || 1)));
+    return [1, 2, 2.5, 5, 10].map(f => f * pot).find(p => p >= bruto) || pot * 10;
+  }
+
+  seleccionarMesPorEtiqueta(etiqueta: string): void {
+    this.seleccionarMesDelGrafico({ name: etiqueta });
+  }
+
+  trackSerie(_: number, s: SerieLinea): string { return s.nombre; }
 
   // ---------- Resúmenes ----------
   get mesComparado(): MesComparado | undefined {
@@ -479,6 +568,16 @@ export class GastosComponent implements OnInit, OnDestroy {
     const n = Number(valor) || 0;
     return n > 0 ? `+${this.monto(n)}` : this.monto(n);
   }
+
+  /** Montos sobre barras y puntos: "951 mil", "1,04 M", "-120 mil"; sin texto para 0 */
+  readonly fmtCorto = (v: any): string => {
+    const n = Math.round(Number(v) || 0);
+    if (!n) { return ''; }
+    const abs = Math.abs(n), signo = n < 0 ? '-' : '';
+    if (abs >= 999_500) { return signo + (abs / 1_000_000).toFixed(2).replace('.', ',').replace(/,?0+$/, '') + ' M'; }
+    if (abs >= 1_000) { return `${signo}${Math.round(abs / 1_000)} mil`; }
+    return String(n);
+  };
 
   readonly fmtEje = (v: any): string => {
     const n = Number(v);

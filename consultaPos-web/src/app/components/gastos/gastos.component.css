@@ -87,3 +87,18 @@ textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(79, 70
   .resumen-periodo > div { border-right: 0; border-bottom: 1px solid var(--border); }
   .leyenda .pista { display: none; }
 }
+
+/* Gráfico de líneas propio (con montos en cada punto) */
+.lineas-caja { width: 100%; height: 100%; }
+.lineas-svg { display: block; font-family: inherit; overflow: visible; }
+.lineas-svg .franja { fill: transparent; cursor: pointer; }
+.lineas-svg .franja:hover { fill: rgba(29, 78, 216, .05); }
+.lineas-svg .franja.sel { fill: rgba(29, 78, 216, .08); }
+.lineas-svg .eje-y line { stroke: #eef2f7; }
+.lineas-svg .eje-y text, .lineas-svg .eje-x { font-size: 11.5px; fill: #64748b; }
+.lineas-svg .eje-x.sel { fill: var(--primary); font-weight: 700; }
+.lineas-svg .cero { stroke: #94a3b8; stroke-dasharray: 4 3; }
+.lineas-svg .linea { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; pointer-events: none; }
+.lineas-svg .punto { cursor: pointer; }
+.lineas-svg .punto circle { stroke: #fff; stroke-width: 2; }
+.lineas-svg .monto { font-size: 10.5px; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
