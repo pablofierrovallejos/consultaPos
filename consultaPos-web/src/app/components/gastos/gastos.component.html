@@ -1,23 +1,294 @@
-<head>
-    <link rel="stylesheet" href="gastos.component.css">
-</head>
+<div class="shell">
+  <app-topbar>
+    <div derecha class="topbar-right">
+      <button class="icon-btn" (click)="refrescar()" title="Actualizar datos"><mat-icon>refresh</mat-icon></button>
+    </div>
+  </app-topbar>
 
-<mat-toolbar color="primary">Login |   
-    <button  (click)="iraproductos()"> Productos </button>   | 
-    <button  (click)="iraventas()"> Ventas </button> |   
-    <button  (click)="iraenergia()"> Energía</button>  | 
-    <!-- <button  (click)="iraclientes()"> Clientes</button>  | -->
-    <button  (click)="iragastos()"> Gastos</button> |
-    <button  (click)="iraconciliacion()"> Conciliación</button>
-</mat-toolbar>
+  <!-- Avisos -->
+  <div class="toasts" aria-live="polite">
+    <div *ngIf="aviso" class="toast" [class.toast-success]="aviso.tipo === 'success'" [class.toast-error]="aviso.tipo === 'error'">
+      <mat-icon>{{ aviso.tipo === 'success' ? 'check_circle' : 'error' }}</mat-icon>
+      <span>{{ aviso.texto }}</span>
+      <button class="icon-btn sm ghost" (click)="aviso = null" aria-label="Cerrar aviso"><mat-icon>close</mat-icon></button>
+    </div>
+  </div>
 
-<!-- Iframe para embeber la aplicación de gastos externa -->
-<div class="iframe-container">
-    <iframe 
-        [src]="gastosUrl" 
-        width="100%" 
-        height="800px" 
-        frameborder="0"
-        allowfullscreen>
-    </iframe>
+  <main class="content">
+
+    <!-- Encabezado y selector de mes -->
+    <section class="page-head">
+      <div>
+        <h1>Gastos</h1>
+        <p class="muted">
+          {{ nombreMes }}
+          <span *ngIf="ultimaActualizacion"> · Actualizado {{ ultimaActualizacion | date:'HH:mm:ss' }}</span>
+        </p>
+      </div>
+      <div class="period">
+        <button class="icon-btn" (click)="cambiarMes(-1)" title="Mes anterior"><mat-icon>chevron_left</mat-icon></button>
+        <span class="period-label"><mat-icon>calendar_month</mat-icon>{{ nombreMes }}</span>
+        <button class="icon-btn" (click)="cambiarMes(1)" [disabled]="esMesActual" title="Mes siguiente"><mat-icon>chevron_right</mat-icon></button>
+        <button class="btn btn-soft" (click)="irHoy()" [disabled]="esMesActual"><mat-icon>today</mat-icon>Hoy</button>
+        <button class="btn btn-primary" (click)="abrirNuevo()"><mat-icon>add</mat-icon>Nuevo gasto</button>
+      </div>
+    </section>
+
+    <!-- Resumen del mes -->
+    <section class="kpis">
+      <article class="kpi">
+        <div class="kpi-icon blue"><mat-icon>point_of_sale</mat-icon></div>
+        <span class="kpi-label">Ventas del mes</span>
+        <strong class="kpi-value" *ngIf="ventasMes; else cargandoKpi">{{ monto(ventasMes.total) }}</strong>
+        <span class="kpi-sub" *ngIf="ventasMes">{{ ventasMes.cantidad }} {{ ventasMes.cantidad === 1 ? 'venta' : 'ventas' }}</span>
+      </article>
+      <article class="kpi">
+        <div class="kpi-icon amber"><mat-icon>receipt_long</mat-icon></div>
+        <span class="kpi-label">Gastos del mes</span>
+        <strong class="kpi-value" *ngIf="!cargandoGastos; else cargandoKpi">{{ monto(totalGastosMes) }}</strong>
+        <span class="kpi-sub" *ngIf="!cargandoGastos">{{ gastos.length }} {{ gastos.length === 1 ? 'gasto' : 'gastos' }}</span>
+      </article>
+      <article class="kpi kpi-resultado" [ngClass]="estadoMes">
+        <div class="kpi-icon" [ngClass]="estadoMes === 'perdida' ? 'red' : 'green'">
+          <mat-icon>{{ estadoMes === 'perdida' ? 'trending_down' : 'trending_up' }}</mat-icon>
+        </div>
+        <span class="kpi-label">Resultado del mes</span>
+        <strong class="kpi-value" *ngIf="resultadoMes !== null && !cargandoGastos; else cargandoKpi">{{ montoConSigno(resultadoMes) }}</strong>
+        <span class="estado" *ngIf="resultadoMes !== null && !cargandoGastos" [ngClass]="estadoMes">{{ etiquetaEstado(estadoMes) }}</span>
+      </article>
+      <article class="kpi kpi-medios">
+        <span class="kpi-label">Medios de pago del mes</span>
+        <ng-container *ngIf="ventasMes; else cargandoKpi">
+          <div class="medios">
+            <span><i class="dot efectivo"></i>Efectivo <b>{{ monto(ventasMes.efectivo) }}</b></span>
+            <span><i class="dot tarjeta"></i>Tarjeta <b>{{ monto(ventasMes.tarjeta) }}</b></span>
+            <span *ngIf="ventasMes.otros"><i class="dot otros"></i>Otros <b>{{ monto(ventasMes.otros) }}</b></span>
+          </div>
+          <div class="barra-medios" *ngIf="ventasMes.total">
+            <i class="efectivo" [style.width.%]="porcentaje(ventasMes.efectivo, ventasMes.total)"></i>
+            <i class="tarjeta" [style.width.%]="porcentaje(ventasMes.tarjeta, ventasMes.total)"></i>
+            <i class="otros" [style.width.%]="porcentaje(ventasMes.otros, ventasMes.total)"></i>
+          </div>
+        </ng-container>
+      </article>
+    </section>
+    <ng-template #cargandoKpi><span class="kpi-cargando"><span class="spinner dark"></span></span></ng-template>
+    <div class="alert alert-warn" *ngIf="errorVentasMes"><mat-icon>warning</mat-icon>{{ errorVentasMes }}</div>
+
+    <!-- Comparativa ventas vs gastos -->
+    <section class="panel">
+      <div class="panel-head">
+        <h2><mat-icon>insights</mat-icon>Ventas vs gastos · últimos 12 meses</h2>
+        <div class="panel-acciones">
+          <div class="periodo-nav">
+            <button class="icon-btn sm" (click)="moverPeriodo(-1)" [disabled]="!hayPeriodoAnterior" title="Período anterior"><mat-icon>keyboard_double_arrow_left</mat-icon></button>
+            <span>{{ rangoVentana }}</span>
+            <button class="icon-btn sm" (click)="moverPeriodo(1)" [disabled]="!hayPeriodoPosterior" title="Período posterior"><mat-icon>keyboard_double_arrow_right</mat-icon></button>
+          </div>
+          <div class="segmentos" role="radiogroup" aria-label="Tipo de gráfico">
+            <button role="radio" [attr.aria-checked]="vista === 'barras'" [class.activo]="vista === 'barras'" (click)="cambiarVista('barras')"><mat-icon>bar_chart</mat-icon>Barras</button>
+            <button role="radio" [attr.aria-checked]="vista === 'lineas'" [class.activo]="vista === 'lineas'" (click)="cambiarVista('lineas')"><mat-icon>show_chart</mat-icon>Líneas</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel-body">
+        <div class="alert alert-warn" *ngIf="errorComparativa"><mat-icon>warning</mat-icon>{{ errorComparativa }}</div>
+
+        <div class="resumen-periodo" *ngIf="comparativa.length">
+          <div><span>Ventas del período</span><strong>{{ monto(totalesPeriodo.ventas) }}</strong></div>
+          <div><span>Gastos del período</span><strong>{{ monto(totalesPeriodo.gastos) }}</strong></div>
+          <div>
+            <span>Resultado del período</span>
+            <strong [class.t-green]="totalesPeriodo.resultado > 0" [class.t-red]="totalesPeriodo.resultado < 0">{{ montoConSigno(totalesPeriodo.resultado) }}</strong>
+          </div>
+          <div class="conteo-meses">
+            <span>Meses</span>
+            <div>
+              <span class="estado ganancia">{{ totalesPeriodo.ganancia }} con ganancia</span>
+              <span class="estado perdida" *ngIf="totalesPeriodo.perdida">{{ totalesPeriodo.perdida }} en pérdida</span>
+              <span class="estado equilibrado" *ngIf="totalesPeriodo.equilibrado">{{ totalesPeriodo.equilibrado }} sin movimiento</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="leyenda">
+          <span><i style="background:#1d4ed8"></i>Ventas</span>
+          <span><i style="background:#f97316"></i>Gastos</span>
+          <span *ngIf="vista === 'lineas'"><i style="background:#059669"></i>Resultado (ventas − gastos)</span>
+          <span class="muted pista"><mat-icon>touch_app</mat-icon>Haga clic en un mes para verlo en detalle</span>
+        </div>
+
+        <div class="chart-box" *ngIf="comparativa.length; else cargandoGrafico">
+          <ngx-charts-bar-vertical-2d *ngIf="vista === 'barras'"
+            [scheme]="esquema" [customColors]="coloresSeries" [results]="datosBarras"
+            [xAxis]="true" [yAxis]="true" [legend]="false" [showDataLabel]="false"
+            [roundEdges]="false" [barPadding]="2" [groupPadding]="12"
+            [yAxisTickFormatting]="fmtEje" (select)="seleccionarMesDelGrafico($event)">
+            <ng-template #tooltipTemplate let-model="model">
+              <span class="tooltip-label">{{ mesDeEtiqueta(model.series)?.nombre }} · {{ model.name }}</span>
+              <span class="tooltip-val">{{ monto(model.value) }}</span>
+              <span class="tooltip-label" *ngIf="mesDeEtiqueta(model.series) as m">
+                Resultado {{ montoConSigno(m.resultado) }} · {{ m.cantidadGastos }} {{ m.cantidadGastos === 1 ? 'gasto' : 'gastos' }}
+              </span>
+            </ng-template>
+          </ngx-charts-bar-vertical-2d>
+          <ngx-charts-line-chart *ngIf="vista === 'lineas'"
+            [scheme]="esquema" [customColors]="coloresSeries" [results]="datosLineas"
+            [xAxis]="true" [yAxis]="true" [legend]="false" [autoScale]="false"
+            [yAxisTickFormatting]="fmtEje" [referenceLines]="[{ name: '0', value: 0 }]" [showRefLines]="true"
+            (select)="seleccionarMesDelGrafico($event)">
+            <ng-template #tooltipTemplate let-model="model">
+              <span class="tooltip-label">{{ mesDeEtiqueta(model.name)?.nombre }} · {{ model.series }}</span>
+              <span class="tooltip-val">{{ monto(model.value) }}</span>
+            </ng-template>
+            <ng-template #seriesTooltipTemplate let-model="model">
+              <div class="tooltip-series">
+                <span class="tooltip-label">{{ mesDeEtiqueta(model[0]?.name)?.nombre }}</span>
+                <span *ngFor="let s of model" class="tooltip-label">{{ s.series }}: <b>{{ monto(s.value) }}</b></span>
+              </div>
+            </ng-template>
+          </ngx-charts-line-chart>
+        </div>
+        <ng-template #cargandoGrafico>
+          <div class="empty" *ngIf="cargandoComparativa"><span class="spinner dark"></span><p>Cargando comparativa…</p></div>
+        </ng-template>
+
+        <!-- Mes seleccionado dentro de la comparativa -->
+        <div class="mes-detalle" *ngIf="mesComparado as m">
+          <span class="estado" [ngClass]="m.estado">{{ etiquetaEstado(m.estado) }}</span>
+          <span><b>{{ m.nombre }}</b>: ventas {{ monto(m.ventas) }} − gastos {{ monto(m.gastos) }} = <b [class.t-green]="m.resultado > 0" [class.t-red]="m.resultado < 0">{{ montoConSigno(m.resultado) }}</b></span>
+          <span class="muted" *ngIf="m.resultado > 0">Las ventas cubrieron los gastos y dejaron ganancia.</span>
+          <span class="muted" *ngIf="m.resultado < 0">Los gastos superaron a las ventas.</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Gastos del mes -->
+    <section class="panel">
+      <div class="panel-head">
+        <h2><mat-icon>receipt_long</mat-icon>Gastos de {{ nombreMes }}</h2>
+        <span class="muted small">{{ gastosFiltrados.length }} de {{ gastos.length }}</span>
+      </div>
+
+      <div class="toolbar">
+        <label class="search">
+          <mat-icon>search</mat-icon>
+          <input type="search" [(ngModel)]="busqueda" placeholder="Buscar por nombre, nota o ID…" aria-label="Buscar gasto">
+        </label>
+        <button class="btn btn-outline" (click)="abrirNuevo()"><mat-icon>add</mat-icon>Nuevo gasto</button>
+      </div>
+
+      <div class="alert alert-error margen" *ngIf="errorGastos"><mat-icon>error_outline</mat-icon>{{ errorGastos }}</div>
+
+      <div class="table-wrap">
+        <table class="table" *ngIf="gastosFiltrados.length">
+          <thead>
+            <tr>
+              <th class="num">ID</th>
+              <th>Fecha y hora</th>
+              <th>Gasto</th>
+              <th class="num">Items</th>
+              <th class="num">Total</th>
+              <th>Nota</th>
+              <th class="center">Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let g of gastosFiltrados; trackBy: trackGasto">
+              <td class="num muted">{{ g.idgasto }}</td>
+              <td class="nowrap">{{ fechaHora(g.fechahora) }}</td>
+              <td class="nombre">{{ g.nombregasto }}</td>
+              <td class="num">{{ g.items ?? '—' }}</td>
+              <td class="num strong">{{ monto(g.total) }}</td>
+              <td class="nota muted">{{ g.nota || '' }}</td>
+              <td class="center">
+                <button class="icon-btn sm danger" (click)="pedirEliminar(g)" title="Eliminar gasto" aria-label="Eliminar gasto">
+                  <mat-icon>delete_outline</mat-icon>
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="empty" *ngIf="!gastosFiltrados.length && !cargandoGastos && !errorGastos">
+          <mat-icon>receipt_long</mat-icon>
+          <p *ngIf="gastos.length">No hay gastos que coincidan con la búsqueda.</p>
+          <p *ngIf="!gastos.length">No hay gastos registrados en {{ nombreMes }}.</p>
+        </div>
+        <div class="empty" *ngIf="cargandoGastos"><span class="spinner dark"></span><p>Cargando gastos…</p></div>
+      </div>
+
+      <div class="table-foot" *ngIf="gastosFiltrados.length">
+        <span>{{ gastosFiltrados.length }} {{ gastosFiltrados.length === 1 ? 'gasto' : 'gastos' }}{{ busqueda ? ' (filtrados)' : '' }}</span>
+        <span class="total-pie">Total <b>{{ monto(totalFiltrado) }}</b></span>
+      </div>
+    </section>
+  </main>
+
+  <app-footer></app-footer>
+</div>
+
+<!-- ================= MODAL: NUEVO GASTO ================= -->
+<div class="overlay" *ngIf="mostrarNuevo" (mousedown)="$event.target === $event.currentTarget && cerrarNuevo()">
+  <form class="modal" role="dialog" aria-modal="true" (ngSubmit)="guardarNuevo()" (mousedown)="$event.stopPropagation()">
+    <div class="modal-head">
+      <div class="modal-icon"><mat-icon>add_card</mat-icon></div>
+      <div>
+        <h3>Nuevo gasto</h3>
+        <p class="muted">Se registra con la fecha y hora actuales</p>
+      </div>
+      <button type="button" class="icon-btn ghost" (click)="cerrarNuevo()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <label class="field span-2">
+          <span>Nombre del gasto *</span>
+          <input type="text" name="nombregasto" [(ngModel)]="nuevo.nombregasto" maxlength="200" placeholder="Ej. Transporte, caja, servicios…" required autofocus>
+        </label>
+        <label class="field">
+          <span>Total *</span>
+          <input type="number" name="total" [(ngModel)]="nuevo.total" min="0" step="0.01" placeholder="0" required>
+        </label>
+        <label class="field">
+          <span>Items</span>
+          <input type="number" name="items" [(ngModel)]="nuevo.items" min="0" step="1" placeholder="Cantidad (opcional)">
+        </label>
+        <label class="field span-2">
+          <span>Nota</span>
+          <textarea name="nota" [(ngModel)]="nuevo.nota" maxlength="500" rows="3" placeholder="Observaciones (opcional)"></textarea>
+        </label>
+      </div>
+      <div class="alert alert-error" *ngIf="errorNuevo"><mat-icon>error_outline</mat-icon>{{ errorNuevo }}</div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-ghost" (click)="cerrarNuevo()" [disabled]="guardando">Cancelar</button>
+      <button type="submit" class="btn btn-primary" [disabled]="guardando">
+        <ng-container *ngIf="!guardando"><mat-icon>save</mat-icon>Guardar gasto</ng-container>
+        <ng-container *ngIf="guardando"><span class="spinner"></span>Guardando…</ng-container>
+      </button>
+    </div>
+  </form>
+</div>
+
+<!-- ================= MODAL: CONFIRMAR ELIMINACIÓN ================= -->
+<div class="overlay" *ngIf="aEliminar" (mousedown)="$event.target === $event.currentTarget && !eliminando && (aEliminar = null)">
+  <div class="modal modal-sm" role="alertdialog" aria-modal="true">
+    <div class="modal-head">
+      <div class="modal-icon rojo"><mat-icon>delete_forever</mat-icon></div>
+      <div>
+        <h3>Eliminar gasto</h3>
+        <p class="muted">Esta acción no se puede deshacer</p>
+      </div>
+    </div>
+    <div class="modal-body">
+      <p>¿Eliminar <b>{{ aEliminar.nombregasto }}</b> (ID {{ aEliminar.idgasto }}) por <b>{{ monto(aEliminar.total) }}</b>, del {{ fechaHora(aEliminar.fechahora) }}?</p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" (click)="aEliminar = null" [disabled]="eliminando">Cancelar</button>
+      <button class="btn btn-danger" (click)="confirmarEliminar()" [disabled]="eliminando">
+        <ng-container *ngIf="!eliminando"><mat-icon>delete</mat-icon>Eliminar</ng-container>
+        <ng-container *ngIf="eliminando"><span class="spinner"></span>Eliminando…</ng-container>
+      </button>
+    </div>
+  </div>
 </div>
