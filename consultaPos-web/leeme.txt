@@ -3,55 +3,51 @@
 #  - La versión oficial está en package.json ("version").
 #  - Equivalencia con tags anteriores: v53 = 1.53.0, v54 = 1.54.0, ...
 #  - La misma versión se usa en: tag de git, tag de la imagen Docker y pie de página de la app.
-#  - La página muestra "v<versión> · <commit>" abajo a la derecha.
+#  - La página muestra "v<versión> · <commit>" en el pie y abajo a la derecha.
 #    Si el commit termina en "-dirty", el build se hizo con cambios sin commitear.
 ############################################################
 
-# ---------- DESPLIEGUE NORMAL: AUTOMÁTICO CON JENKINS ----------
-# Jenkins: http://192.168.2.98:8080  (job "consultaPos · front de ventas", Jenkinsfile en esta carpeta)
-#  - Ramas feature/*: Jenkins solo construye la imagen (verifica que compile).
-#  - Rama main: construye, publica en Docker Hub, despliega en Talcahuano (.93), verifica
-#    /assets/version.json y, si algo falla, vuelve sola a la versión anterior.
-#  - Jenkins revisa GitHub cada 2 minutos.
-#
-# Despliegue a pedido (elegir rama y región): job "consultaPos · desplegar front (rama y región)"
-#  → Build with Parameters → RAMA (lista de ramas de GitHub) y REGION:
-#      Talcahuano | Laja | Ninguna (solo compilar)   (una región por ejecución)
-#  - main publica v<versión>; otras ramas publican v<versión>-<rama>.<commit> (ej. v1.54.0-feature-login.a1b2c3d)
-#  - Si esa imagen ya existe para el mismo código, no recompila: la reutiliza. Para llevar una versión
-#    a la otra región, ejecutar otra vez eligiendo esa región
-#  - Laja todavía no tiene el front de ventas (faltan backends y BD allá): esa opción falla al inicio
-#    sin tocar nada, con el motivo.
+# ---------- DESPLIEGUE: desplegar.py (desde este PC, en esta carpeta) ----------
+# No necesita Docker en este PC: compila en dell (192.168.2.93) por SSH con tu llave y pide una vez
+# la contraseña de sudo de dell (o variable DESPLEGAR_PASSWORD).
+py -3.12 desplegar.py
 
-# 1. Subir versión (minor = nuevo despliegue, patch = corrección pequeña)
-npm version minor --no-git-tag-version
+#  1) Estado ............ versión de este PC, la de dell, la pública y las publicadas en Docker Hub
+#  2) Subir versión ..... patch / minor / major en package.json y package-lock.json (y ofrece commit)
+#  3) Desplegar ......... envía el código de este repo a dell, construye v<versión>, valida
+#                         version.json, publica en Docker Hub y despliega con deploy-compose.sh
+#                         (health check + vuelta atrás automática). Si la versión ya está
+#                         publicada, ofrece subirla. Al final ofrece crear el tag git v<versión>.
+#  4) Volver a una versión anterior (no construye: usa la imagen publicada)
+#  5) Probar la construcción en dell (no publica ni despliega)
 
-#    (solo modifica package.json y package-lock.json: falta el commit)
+# Sin menú:
+py -3.12 desplegar.py --estado
+py -3.12 desplegar.py --subir minor
+py -3.12 desplegar.py --desplegar
+py -3.12 desplegar.py --volver-a v1.56.0
+py -3.12 desplegar.py --probar
 
-# 2. Commit de AMBOS archivos junto con el cambio, push y llevar a main (merge o PR):
-git add package.json package-lock.json
-git commit -m "release $(node -p "require('./package.json').version")"
-git push
-#    Jenkins hace el resto, incluido el tag git v<versión>.
-#    Si la versión de package.json que llega a main ya existe en Docker Hub, main NO despliega
-#    ("ya está publicada ... con otro código"): falta subir la versión o falta su commit.
+# Flujo normal de una versión nueva:
+#   1. Terminar el cambio y hacer commit.
+#   2. desplegar.py → 2) Subir versión (minor = cambio normal, patch = corrección) → commit "release X".
+#   3. desplegar.py → 3) Desplegar.
+#   Se despliega el código de ESTE PC (archivos que git conoce, incluidos cambios sin commitear,
+#   que quedan marcados como -dirty). Las imágenes publicadas no se sobrescriben nunca.
 
-# ---------- DESPLIEGUE O ROLLBACK MANUAL EN 192.168.2.93 ----------
-# El front corre con docker compose en /opt/apps/servicio-ng-front-vtas (ya no con docker run).
+# ---------- EN DELL (192.168.2.93), A MANO ----------
+# El front corre con docker compose en /opt/apps/servicio-ng-front-vtas.
 # La versión está en /opt/apps/servicio-ng-front-vtas/.env (IMAGE_TAG); no editarla a mano.
 sudo -u deployer /opt/apps/bin/deploy-compose.sh status   servicio-ng-front-vtas
-sudo -u deployer /opt/apps/bin/deploy-compose.sh deploy   servicio-ng-front-vtas v1.54.0
+sudo -u deployer /opt/apps/bin/deploy-compose.sh deploy   servicio-ng-front-vtas v1.56.0
 sudo -u deployer /opt/apps/bin/deploy-compose.sh rollback servicio-ng-front-vtas
 sudo -u deployer /opt/apps/bin/deploy-compose.sh history  servicio-ng-front-vtas
 # (configuración versionada en terraform-y-configs/cicd/talcahuano)
 
-# ---------- BUILD MANUAL (solo si Jenkins no está disponible) ----------
-VERSION=$(node -p "require('./package.json').version")
-docker build --build-arg VERSION=$VERSION --build-arg GIT_SHA=$(git rev-parse --short HEAD) \
-  -t 96552333aa/servicio-ng-front-vtas:v$VERSION .
-docker push 96552333aa/servicio-ng-front-vtas:v$VERSION
-git tag -a v$VERSION -m "release $VERSION" && git push origin v$VERSION
-
 # ---------- VERIFICAR QUÉ VERSIÓN ESTÁ DESPLEGADA ----------
 curl -s http://192.168.2.93:8080/assets/version.json
 sudo docker inspect servicio-ng-front-vtas --format '{{json .Config.Labels}}'
+
+# ---------- JENKINS (en desuso desde 2026-12-26) ----------
+# El Jenkinsfile de esta carpeta y el Jenkins de 192.168.2.98 ya no se usan para desplegar;
+# el despliegue es con desplegar.py. Se conservan como referencia.
