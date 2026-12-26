@@ -88,6 +88,7 @@
           <div class="segmentos" role="radiogroup" aria-label="Tipo de gráfico">
             <button role="radio" [attr.aria-checked]="vista === 'barras'" [class.activo]="vista === 'barras'" (click)="cambiarVista('barras')"><mat-icon>bar_chart</mat-icon>Barras</button>
             <button role="radio" [attr.aria-checked]="vista === 'lineas'" [class.activo]="vista === 'lineas'" (click)="cambiarVista('lineas')"><mat-icon>show_chart</mat-icon>Líneas</button>
+            <button role="radio" [attr.aria-checked]="vista === 'ganancia'" [class.activo]="vista === 'ganancia'" (click)="cambiarVista('ganancia')"><mat-icon>savings</mat-icon>Gráfico ganancia</button>
           </div>
         </div>
       </div>
@@ -113,13 +114,31 @@
         </div>
 
         <div class="leyenda">
-          <span><i style="background:#1d4ed8"></i>Ventas</span>
-          <span><i style="background:#f97316"></i>Gastos</span>
+          <ng-container *ngIf="vista !== 'ganancia'">
+            <span><i style="background:#1d4ed8"></i>Ventas</span>
+            <span><i style="background:#f97316"></i>Gastos</span>
+          </ng-container>
           <span *ngIf="vista === 'lineas'"><i style="background:#059669"></i>Resultado (ventas − gastos)</span>
+          <ng-container *ngIf="vista === 'ganancia'">
+            <span><i style="background:#059669"></i>Ganancia (ventas − gastos)</span>
+            <span><i style="background:#dc2626"></i>Pérdida</span>
+          </ng-container>
           <span class="muted pista"><mat-icon>touch_app</mat-icon>Haga clic en un mes para verlo en detalle</span>
         </div>
 
         <div class="chart-box" *ngIf="comparativa.length; else cargandoGrafico">
+          <ngx-charts-bar-vertical *ngIf="vista === 'ganancia'"
+            [scheme]="esquemaGanancia" [customColors]="coloresGanancia" [results]="datosGanancia"
+            [xAxis]="true" [yAxis]="true" [legend]="false" [showGridLines]="true"
+            [showDataLabel]="true" [dataLabelFormatting]="fmtCorto"
+            [roundEdges]="false" [barPadding]="pantallaAngosta ? 6 : 14"
+            [yAxisTickFormatting]="fmtEje" (select)="seleccionarMesDelGrafico($event)">
+            <ng-template #tooltipTemplate let-model="model">
+              <span class="tooltip-label">{{ mesDeEtiqueta(model.name)?.nombre }} · {{ model.value < 0 ? 'Pérdida' : 'Ganancia' }}</span>
+              <span class="tooltip-val">{{ montoConSigno(model.value) }}</span>
+              <span class="tooltip-label" *ngIf="mesDeEtiqueta(model.name) as m">Ventas {{ monto(m.ventas) }} − Gastos {{ monto(m.gastos) }}</span>
+            </ng-template>
+          </ngx-charts-bar-vertical>
           <ngx-charts-bar-vertical-2d *ngIf="vista === 'barras'"
             [scheme]="esquema" [customColors]="coloresSeries" [results]="datosBarras"
             [xAxis]="true" [yAxis]="true" [legend]="false"
