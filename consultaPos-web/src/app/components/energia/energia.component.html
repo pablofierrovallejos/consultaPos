@@ -1,21 +1,248 @@
-<mat-toolbar color="primary">
-  <span>Login |</span>
-  <button (click)="iraproductos()">Productos</button> |
-  <button (click)="iraventas()">Ventas</button> |
-  <button (click)="iraenergia()">Energía</button> |
-  <button (click)="iragastos()">Gastos</button> |
-  <button (click)="iraconciliacion()">Conciliación</button>
-</mat-toolbar>
+<div class="shell">
+  <app-topbar>
+    <div derecha class="topbar-right">
+      <button class="icon-btn" (click)="refrescar()" title="Actualizar datos"><mat-icon>refresh</mat-icon></button>
+    </div>
+  </app-topbar>
 
-<main class="energy-dashboard">
-  <section class="grafana-frame grafana-gauges" aria-label="Gauges de potencia">
-    <iframe
-      [src]="grafanaGaugesUrl"
-      title="Gauges de potencia"
-      allow="fullscreen"
-      loading="lazy">
-    </iframe>
-  </section>
+  <main class="content">
 
+    <!-- Encabezado -->
+    <section class="page-head">
+      <div>
+        <h1>Energía</h1>
+        <p class="muted">
+          Medidores de la heladería
+          <span *ngIf="generado"> · Actualizado {{ fechaHora(generado) }}</span>
+        </p>
+      </div>
+      <span class="en-vivo" *ngIf="medidores.length && !errorActual"><i></i>Se actualiza cada minuto</span>
+    </section>
 
-</main>
+    <div class="alert alert-error" *ngIf="errorActual"><mat-icon>error</mat-icon>{{ errorActual }}</div>
+
+    <!-- Resumen -->
+    <section class="kpis">
+      <article class="kpi">
+        <div class="kpi-icon blue"><mat-icon>bolt</mat-icon></div>
+        <span class="kpi-label">Potencia ahora</span>
+        <strong class="kpi-value" *ngIf="!cargandoActual; else cargandoKpi">{{ watts(potenciaTotal) }}</strong>
+        <span class="kpi-sub" *ngIf="!cargandoActual">{{ conDatos.length }} de {{ medidores.length }} medidores con datos</span>
+      </article>
+      <article class="kpi">
+        <div class="kpi-icon green"><mat-icon>today</mat-icon></div>
+        <span class="kpi-label">Consumo de hoy</span>
+        <strong class="kpi-value" *ngIf="!cargandoActual; else cargandoKpi">{{ kwh(hoyTotal) }}</strong>
+        <span class="kpi-sub" *ngIf="!cargandoActual">
+          <ng-container *ngIf="ayerTotal !== null; else desdeMedianoche">Ayer {{ kwh(ayerTotal) }}</ng-container>
+          <ng-template #desdeMedianoche>Desde las 00:00</ng-template>
+          <ng-container *ngIf="tarifa"> · {{ monto(hoyTotal * tarifa) }}</ng-container>
+        </span>
+      </article>
+      <article class="kpi">
+        <div class="kpi-icon amber"><mat-icon>calendar_month</mat-icon></div>
+        <span class="kpi-label">Consumo de {{ nombreMes }}</span>
+        <strong class="kpi-value" *ngIf="!cargandoDiario || diario.length; else cargandoKpi">{{ kwh(totalMes) }}</strong>
+        <span class="kpi-sub" *ngIf="diasConDatos">
+          {{ kwh(promedioDiario) }}/día
+          <ng-container *ngIf="hayProyeccion"> · proyección {{ kwh(proyeccionMes) }}</ng-container>
+        </span>
+      </article>
+      <article class="kpi">
+        <ng-container *ngIf="tarifa; else sinTarifa">
+          <div class="kpi-icon red"><mat-icon>payments</mat-icon></div>
+          <span class="kpi-label">Costo estimado del mes</span>
+          <strong class="kpi-value">{{ monto(totalMes * tarifa) }}</strong>
+          <span class="kpi-sub">{{ monto(tarifa) }} por kWh<ng-container *ngIf="hayProyeccion"> · proyección {{ monto(proyeccionMes * tarifa) }}</ng-container></span>
+        </ng-container>
+        <ng-template #sinTarifa>
+          <div class="kpi-icon red"><mat-icon>local_fire_department</mat-icon></div>
+          <span class="kpi-label">Mayor consumo de hoy</span>
+          <strong class="kpi-value nombre" *ngIf="mayorConsumoHoy as m; else cargandoKpi">{{ m.nombre }}</strong>
+          <span class="kpi-sub" *ngIf="mayorConsumoHoy as m">{{ kwh(m.hoy_kwh) }}<ng-container *ngIf="hoyTotal"> · {{ numero(m.hoy_kwh * 100 / hoyTotal) }}% del total</ng-container></span>
+        </ng-template>
+      </article>
+    </section>
+    <ng-template #cargandoKpi><span class="kpi-cargando"><span class="spinner dark"></span></span></ng-template>
+
+    <!-- Medidores ahora -->
+    <section class="panel">
+      <div class="panel-head">
+        <h2><mat-icon>electric_meter</mat-icon>Medidores</h2>
+        <span class="muted small">{{ conDatos.length }} de {{ medidores.length }} con datos</span>
+      </div>
+      <div class="panel-body">
+        <div class="medidores" *ngIf="medidores.length; else sinMedidores">
+          <article class="medidor" *ngFor="let m of medidores; trackBy: trackId" [class.apagado]="!m.online">
+            <header>
+              <span class="nombre"><i [style.background]="m.color"></i>{{ m.nombre }}</span>
+              <span class="badge" [ngClass]="m.online ? 'ok' : 'bad'">
+                <mat-icon>{{ m.online ? 'wifi' : 'wifi_off' }}</mat-icon>{{ m.online ? 'En línea' : 'Sin datos' }}
+              </span>
+            </header>
+            <strong class="potencia">{{ m.online ? watts(m.potencia) : '—' }}</strong>
+            <div class="barra" [title]="'Potencia relativa al medidor con más consumo ahora'">
+              <i [style.width.%]="m.online ? (m.potencia || 0) * 100 / potenciaMaxima : 0" [style.background]="m.color"></i>
+            </div>
+            <dl>
+              <div><dt>Hoy</dt><dd>{{ kwh(m.hoy_kwh) }}</dd></div>
+              <div><dt>Ayer</dt><dd>{{ m.ayer_kwh !== null ? kwh(m.ayer_kwh) : '—' }}</dd></div>
+              <div><dt>Voltaje</dt><dd>{{ numero(m.voltaje) }} V</dd></div>
+              <div><dt>Corriente</dt><dd>{{ numero(m.corriente, 2) }} A</dd></div>
+              <div><dt>Factor pot.</dt><dd>{{ numero(m.factor, 2) }}</dd></div>
+              <div class="ancho"><dt>Acumulado del medidor</dt><dd>{{ kwh(m.total_kwh) }}</dd></div>
+            </dl>
+            <footer class="muted">Último dato {{ hace(m.ultimo_ts) }}</footer>
+          </article>
+        </div>
+        <ng-template #sinMedidores>
+          <div class="empty" *ngIf="cargandoActual"><span class="spinner dark"></span><p>Cargando medidores…</p></div>
+          <div class="empty" *ngIf="!cargandoActual"><mat-icon>electric_meter</mat-icon><p>No hay medidores reportando todavía.</p></div>
+        </ng-template>
+      </div>
+    </section>
+
+    <!-- Potencia en el tiempo -->
+    <section class="panel">
+      <div class="panel-head">
+        <h2><mat-icon>show_chart</mat-icon>Potencia por medidor</h2>
+        <div class="segmentos" role="radiogroup" aria-label="Período">
+          <button *ngFor="let r of rangos" role="radio" [attr.aria-checked]="rangoHoras === r.horas"
+                  [class.activo]="rangoHoras === r.horas" (click)="cambiarRango(r.horas)">{{ r.texto }}</button>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="alert alert-warn" *ngIf="errorSerie"><mat-icon>warning</mat-icon>{{ errorSerie }}</div>
+        <div class="leyenda" *ngIf="serie.length">
+          <span *ngFor="let s of coloresSeries"><i [style.background]="s.value"></i>{{ s.name }}</span>
+          <span class="muted pista">Promedio cada {{ rangoHoras <= 24 ? '5' : rangoHoras <= 48 ? '10' : '35' }} min</span>
+        </div>
+        <div class="chart-box" *ngIf="serie.length; else cargandoSerieT">
+          <ngx-charts-line-chart
+            [scheme]="esquema" [customColors]="coloresSeries" [results]="serie"
+            [xAxis]="true" [yAxis]="true" [legend]="false" [showGridLines]="true"
+            [autoScale]="false" [roundDomains]="true" [animations]="false"
+            [xAxisTickFormatting]="fmtEjeHora" [yAxisTickFormatting]="fmtEjeW">
+            <ng-template #tooltipTemplate let-model="model">
+              <span class="tooltip-label">{{ model.series }} · {{ fechaHora(model.name) }}</span>
+              <span class="tooltip-val">{{ watts(model.value) }}</span>
+            </ng-template>
+            <ng-template #seriesTooltipTemplate let-model="model">
+              <div class="tooltip-series">
+                <span class="tooltip-label" *ngIf="model?.length">{{ fechaHora(model[0].name) }}</span>
+                <span *ngFor="let p of model"><i class="punto" [style.background]="p.color"></i>{{ p.series }}: <b>{{ watts(p.value) }}</b></span>
+              </div>
+            </ng-template>
+          </ngx-charts-line-chart>
+        </div>
+        <ng-template #cargandoSerieT>
+          <div class="empty" *ngIf="cargandoSerie"><span class="spinner dark"></span><p>Cargando potencia…</p></div>
+          <div class="empty" *ngIf="!cargandoSerie && !errorSerie"><mat-icon>show_chart</mat-icon><p>Sin mediciones en este período.</p></div>
+        </ng-template>
+      </div>
+    </section>
+
+    <!-- Consumo por día del mes -->
+    <section class="panel">
+      <div class="panel-head">
+        <h2><mat-icon>bar_chart</mat-icon>Consumo por día · {{ nombreMes }}</h2>
+        <div class="period">
+          <button class="icon-btn sm" (click)="cambiarMes(-1)" title="Mes anterior"><mat-icon>chevron_left</mat-icon></button>
+          <span class="period-label"><mat-icon>calendar_month</mat-icon>{{ nombreMes }}</span>
+          <button class="icon-btn sm" (click)="cambiarMes(1)" [disabled]="esMesActual" title="Mes siguiente"><mat-icon>chevron_right</mat-icon></button>
+          <button class="btn btn-soft" (click)="irHoy()" [disabled]="esMesActual"><mat-icon>today</mat-icon>Hoy</button>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="alert alert-warn" *ngIf="errorDiario"><mat-icon>warning</mat-icon>{{ errorDiario }}</div>
+        <div class="leyenda" *ngIf="diario.length">
+          <span *ngFor="let f of filasMes"><i [style.background]="f.color"></i>{{ f.nombre }}</span>
+          <span class="muted pista">kWh por día (hora de Chile)</span>
+        </div>
+        <div class="chart-box" *ngIf="diario.length; else sinDiario">
+          <ngx-charts-bar-vertical-stacked
+            [scheme]="esquema" [customColors]="coloresSeries" [results]="diario"
+            [xAxis]="true" [yAxis]="true" [legend]="false" [showGridLines]="true"
+            [showDataLabel]="!pantallaAngosta" [dataLabelFormatting]="fmtKwhBarra"
+            [barPadding]="pantallaAngosta ? 2 : 6" [noBarWhenZero]="true"
+            [yAxisTickFormatting]="fmtEjeKwh">
+            <ng-template #tooltipTemplate let-model="model">
+              <span class="tooltip-label">{{ model.series }}-{{ nombreMes }} · {{ model.name }}</span>
+              <span class="tooltip-val">{{ kwh(model.value) }}</span>
+            </ng-template>
+          </ngx-charts-bar-vertical-stacked>
+        </div>
+        <ng-template #sinDiario>
+          <div class="empty" *ngIf="cargandoDiario"><span class="spinner dark"></span><p>Cargando consumo…</p></div>
+          <div class="empty" *ngIf="!cargandoDiario && !errorDiario"><mat-icon>bar_chart</mat-icon><p>Sin registros de consumo en {{ nombreMes }}.</p></div>
+        </ng-template>
+
+        <!-- Reparto del mes por medidor -->
+        <div class="table-wrap reparto" *ngIf="filasMes.length && totalMes">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>Medidor</th>
+                <th class="num">kWh del mes</th>
+                <th>Participación</th>
+                <th class="num">Promedio diario</th>
+                <th class="num" *ngIf="tarifa">Costo estimado</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let f of filasMes; trackBy: trackId">
+                <td class="nombre"><i [style.background]="f.color"></i>{{ f.nombre }}</td>
+                <td class="num">{{ kwh(f.kwh) }}</td>
+                <td>
+                  <div class="part"><div class="barra"><i [style.width.%]="f.pct" [style.background]="f.color"></i></div><span>{{ numero(f.pct) }}%</span></div>
+                </td>
+                <td class="num">{{ kwh(f.promedio) }}</td>
+                <td class="num" *ngIf="tarifa">{{ monto(f.kwh * tarifa) }}</td>
+              </tr>
+            </tbody>
+            <tfoot>
+              <tr>
+                <td>Total</td>
+                <td class="num">{{ kwh(totalMes) }}</td>
+                <td class="muted small">{{ diasConDatos }} {{ diasConDatos === 1 ? 'día' : 'días' }} con registro</td>
+                <td class="num">{{ kwh(promedioDiario) }}</td>
+                <td class="num" *ngIf="tarifa">{{ monto(totalMes * tarifa) }}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Últimos 12 meses -->
+    <section class="panel">
+      <div class="panel-head">
+        <h2><mat-icon>insights</mat-icon>Consumo por mes · últimos 12 meses</h2>
+        <span class="muted small pista-mes">Haga clic en un mes para ver sus días</span>
+      </div>
+      <div class="panel-body">
+        <div class="alert alert-warn" *ngIf="errorMensual"><mat-icon>warning</mat-icon>{{ errorMensual }}</div>
+        <div class="chart-box bajo" *ngIf="mensual.length; else sinMensual">
+          <ngx-charts-bar-vertical-stacked
+            [scheme]="esquema" [customColors]="coloresSeries" [results]="mensual"
+            [xAxis]="true" [yAxis]="true" [legend]="false" [showGridLines]="true"
+            [showDataLabel]="true" [dataLabelFormatting]="fmtKwhBarra"
+            [barPadding]="pantallaAngosta ? 4 : 14" [noBarWhenZero]="true"
+            [yAxisTickFormatting]="fmtEjeKwh" (select)="seleccionarMesDelGrafico($event)">
+            <ng-template #tooltipTemplate let-model="model">
+              <span class="tooltip-label">{{ model.series }} · {{ model.name }}</span>
+              <span class="tooltip-val">{{ kwh(model.value) }}</span>
+            </ng-template>
+          </ngx-charts-bar-vertical-stacked>
+        </div>
+        <ng-template #sinMensual>
+          <div class="empty" *ngIf="cargandoMensual"><span class="spinner dark"></span><p>Cargando…</p></div>
+          <div class="empty" *ngIf="!cargandoMensual && !errorMensual"><mat-icon>insights</mat-icon><p>Todavía no hay meses registrados.</p></div>
+        </ng-template>
+      </div>
+    </section>
+
+  </main>
+
+  <app-footer></app-footer>
+</div>
